@@ -64,11 +64,16 @@ class GameStateReader(private val harmonyCatalog: HarmonyCatalog? = null) {
         }.distinct()
 
         val story = if (sessionLooksValid) rawStory else 0
+        val ivySelected = harmonyActive && features.ramBase == CompanionRomFeatures.PAL_RAM_BASE &&
+            u16(main, IVY_AVATAR_ADDRESS - MAIN_BASE) == 0x4B41
         // The title/language screens leave the party pointers at zero. Zero is also
         // Kotemon's valid profile id, so the session gate must be evaluated before
         // interpreting those pointers as a formation.
-        val gameStarted = sessionLooksValid && (areaId != 0 || story != 0)
-        val party = if (gameStarted) {
+        // Ivy is already playable in Kusanagi before AREA or story is initialized.
+        val ivyInPrologue = ivySelected && mapId in KUSANAGI_MAPS
+        val partyAvailable = sessionLooksValid && (areaId != 0 || story != 0)
+        val gameStarted = partyAvailable || ivyInPrologue
+        val party = if (partyAvailable) {
             activeProfiles.map { profile ->
                 if (profile == 8) parseDigimon(harmonyPartner!!, profile, catalog, spanishNames, 12)
                 else parseDigimon(main, profile, catalog, spanishNames)
@@ -118,16 +123,17 @@ class GameStateReader(private val harmonyCatalog: HarmonyCatalog? = null) {
             // before this flag can flip automatically.
             isFishing = false,
             gameStarted = gameStarted,
-            canReorderParty = LocationResolver.canReorderParty(areaId, mapId, mode, gameStarted),
+            canReorderParty = LocationResolver.canReorderParty(areaId, mapId, mode, partyAvailable),
             canFastTravel = features.supportsFastTravel &&
-                LocationResolver.canFastTravel(areaId, mapId, mode, gameStarted),
+                LocationResolver.canFastTravel(areaId, mapId, mode, partyAvailable),
             supportsWalkthrough = features.supportsWalkthrough,
             supportsFastTravel = features.supportsFastTravel,
             supportsHarmony = catalog != null,
             harmonyRevision = catalog?.revision,
             revealedMapIds = if (gameStarted) FlaweRevealedIcons.fromMain(main, story) else emptySet(),
             isLive = true,
-            playTimeSeconds = if (gameStarted) u32(main, PLAY_TIME_SECONDS - MAIN_BASE) else 0
+            playTimeSeconds = if (gameStarted) u32(main, PLAY_TIME_SECONDS - MAIN_BASE) else 0,
+            ivyActive = gameStarted && ivySelected
         )
     }
 
@@ -141,7 +147,7 @@ class GameStateReader(private val harmonyCatalog: HarmonyCatalog? = null) {
     ): DigimonState {
         val activeDigievolutionId = u16(main, base - 4)
         val activeDigievolutionLevel = findDigievolutionLevel(main, base, activeDigievolutionId)
-        val partnerLevel = u16(main, base + 0x1C)
+        val partnerLevel = u16(main, base + PARTNER_LEVEL_OFFSET)
         val maxHp = u16(main, base + 0x22)
         val maxMp = u16(main, base + 0x26)
         val rookieId = catalog?.rookieId(profileId)
@@ -249,6 +255,8 @@ class GameStateReader(private val harmonyCatalog: HarmonyCatalog? = null) {
 
     companion object {
         const val MAIN_BASE = 0x48D00
+        private const val IVY_AVATAR_ADDRESS = 0x4948E
+        private val KUSANAGI_MAPS = 0x02D7..0x02D9
         const val MAIN_LENGTH = 0x2800
         const val OVERLAY_BASE = 0x80000
         const val SCRATCH_BASE = 0x0B200
@@ -263,6 +271,7 @@ class GameStateReader(private val harmonyCatalog: HarmonyCatalog? = null) {
         const val MAP_ID = 0x4B3F8
         const val PAL_LANGUAGE = PalLanguage.ADDRESS
         const val PROFILE_STRIDE = 0x3DC
+        const val PARTNER_LEVEL_OFFSET = 0x1C
         const val DIGIEVOLUTION_SLOTS_OFFSET = 0x48
         const val DIGIEVOLUTION_OFFSET = 0x50
         const val DIGIEVOLUTION_STRIDE = 0x14

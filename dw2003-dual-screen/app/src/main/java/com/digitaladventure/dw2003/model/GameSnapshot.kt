@@ -35,7 +35,8 @@ data class GameSnapshot(
     val revealedMapIds: Set<Int> = emptySet(),
     val isLive: Boolean,
     val playTimeSeconds: Long = 0,
-    val sampledAtMillis: Long = System.currentTimeMillis()
+    val sampledAtMillis: Long = System.currentTimeMillis(),
+    val ivyActive: Boolean = false
 ) {
     fun wantsAlertPermission(): Boolean =
         auction != null || dri.any { it.ready }
@@ -44,6 +45,7 @@ data class GameSnapshot(
         mode.name,
         scene.name,
         publicMapId,
+        ivyActive,
         bits,
         party.joinToString { "${it.profileId}:${it.currentHp}:${it.currentMp}" },
         enemies.joinToString { "${it.enemyId}:${it.currentHp}" }

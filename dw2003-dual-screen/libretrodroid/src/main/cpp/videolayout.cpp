@@ -54,10 +54,12 @@ void VideoLayout::updateForegroundVertices() {
 
     float scaleX = viewportRect.getWidth();
     float scaleY = viewportRect.getHeight();
-    if (contentAspect > screenAspect) {
-        scaleY *= screenAspect / contentAspect;
-    } else {
-        scaleX *= contentAspect / screenAspect;
+    if (!fillViewport) {
+        if (contentAspect > screenAspect) {
+            scaleY *= screenAspect / contentAspect;
+        } else {
+            scaleX *= contentAspect / screenAspect;
+        }
     }
 
     float viewportXOffset = (viewportRect.getX() * 2.0f) - (1.0F - viewportRect.getWidth());
@@ -166,6 +168,12 @@ void libretrodroid::VideoLayout::updateAspectRatio(float aspectRatio) {
     LOGD("Updated aspect ratio to : %f", aspectRatio);
 
     this->aspectRatio = aspectRatio;
+    updateBuffers();
+}
+
+void VideoLayout::setFillViewport(bool enabled) {
+    if (fillViewport == enabled) return;
+    fillViewport = enabled;
     updateBuffers();
 }
 

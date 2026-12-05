@@ -10,6 +10,28 @@ import org.junit.Test
 
 class GameStateReaderTest {
     @Test
+    fun ivyFollowsTheLiveHarmonyAvatarMarker() {
+        val ram = ByteArray(GameStateReader.MAIN_LENGTH)
+        val reader = GameStateReader()
+        val avatar = 0x4948E - GameStateReader.MAIN_BASE
+        put16(ram, avatar, 0x4B41)
+        assertFalse(reader.parse(ram, 0, null, harmonyActive = true).ivyActive)
+        put16(ram, GameStateReader.MAP_ID - GameStateReader.MAIN_BASE, 0x02D7)
+        val prologue = reader.parse(ram, 0, null, harmonyActive = true)
+        assertTrue(prologue.gameStarted)
+        assertTrue(prologue.ivyActive)
+        assertTrue(prologue.party.isEmpty())
+        put16(ram, GameStateReader.MAP_ID - GameStateReader.MAIN_BASE, 0)
+        put16(ram, GameStateReader.AREA - GameStateReader.MAIN_BASE, 0x0202)
+        putEncodedName(ram, GameStateReader.PLAYER_NAME - GameStateReader.MAIN_BASE, "Aegis")
+        assertTrue(reader.parse(ram, 0, null, harmonyActive = true).ivyActive)
+        assertFalse(reader.parse(ram, 0, null).ivyActive)
+        assertFalse(reader.parse(ram, 0, null, features = CompanionRomFeatures.USA, harmonyActive = true).ivyActive)
+        put16(ram, avatar, 0)
+        assertFalse(reader.parse(ram, 0, null, harmonyActive = true).ivyActive)
+    }
+
+    @Test
     fun parsesAreaModeFormationAndStats() {
         val ram = ByteArray(GameStateReader.MAIN_LENGTH)
         put16(ram, GameStateReader.AREA - GameStateReader.MAIN_BASE, 0x021D)

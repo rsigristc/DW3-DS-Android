@@ -8,6 +8,19 @@ import java.io.ByteArrayInputStream
 
 class RomVerifierTest {
     @Test
+    fun recognizesPublicHarmonyBuildsPreviouslyImportedAsUnverified() {
+        val builds = mapOf(
+            "3708bcd36fc386704faaae8d8292072a13209ad0" to "harmony-beta2.5",
+            "c8a4c392cf10c94ee7d7ae94908c3cdc60de3a2c" to "harmony-beta2.6"
+        )
+        builds.forEach { (hash, tag) ->
+            assertEquals(tag, RomVerifier.harmonyReleaseTag(hash))
+            assertEquals(RomVerifier.Variant.HARMONY, RomVerifier.identify(hash))
+            assertEquals(RomVerifier.Variant.HARMONY, RomVerifier.Variant.fromStored("UNKNOWN", hash))
+        }
+    }
+
+    @Test
     fun identifiesUsaByKnownHash() {
         assertEquals(RomVerifier.Variant.USA, RomVerifier.identify(RomVerifier.USA_SHA1))
         assertEquals("NTSC", RomVerifier.Variant.USA.emulatorRegion)

@@ -134,6 +134,7 @@ class HarmonyCatalog(json: String) {
 
     companion object {
         fun loadAll(assets: android.content.res.AssetManager): List<HarmonyCatalog> =
+            // The profile fingerprint, routes and techniques match public 2.5, 2.6 and v50.
             listOf("catalog-v50.json", "catalog-beta15.json").map { file ->
                 HarmonyCatalog(assets.open("harmony/$file").bufferedReader().use { it.readText() })
             }

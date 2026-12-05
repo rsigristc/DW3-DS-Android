@@ -2,6 +2,7 @@ package com.digitaladventure.dw2003.ui
 
 import android.app.Presentation
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.Display
 import android.view.WindowManager
@@ -23,6 +24,7 @@ class CompanionPresentation(
     }
 
     fun submitSnapshot(snapshot: GameSnapshot) = dashboard.submitSnapshot(snapshot)
+    fun setIvySprite(sprite: Bitmap?) { dashboard.ivySprite = sprite }
     fun setControlsVisible(visible: Boolean) { dashboard.controlsVisible = visible }
     fun setGameHudVisible(visible: Boolean) { dashboard.gameHudVisible = visible }
     fun setQuickBar(

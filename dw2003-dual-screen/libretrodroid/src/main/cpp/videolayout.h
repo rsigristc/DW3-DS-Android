@@ -33,6 +33,7 @@ public:
     VideoLayout(bool bottomLeftOrigin, float rotation, Rect viewportRect, unsigned int viewportAlignment);
 
     void updateAspectRatio(float aspectRatio);
+    void setFillViewport(bool enabled);
 
     void updateScreenSize(unsigned screenWidth, unsigned screenHeight);
 
@@ -154,6 +155,7 @@ private:
     bool bottomLeftOrigin = false;
     float rotation = 0.0F;
     float aspectRatio = 1;
+    bool fillViewport = false;
     Rect viewportRect = Rect(0.0F, 0.0F, 1.0F, 1.0F);
 
     unsigned screenWidth = 0;

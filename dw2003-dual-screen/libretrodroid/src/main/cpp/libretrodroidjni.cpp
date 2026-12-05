@@ -668,6 +668,12 @@ JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_refreshAsp
     LibretroDroid::getInstance().refreshAspectRatio();
 }
 
+JNIEXPORT void JNICALL Java_com_swordfish_libretrodroid_LibretroDroid_setFillViewport(
+    JNIEnv* env, jclass obj, jboolean enabled
+) {
+    LibretroDroid::getInstance().setFillViewport(enabled == JNI_TRUE);
+}
+
 }
 
 }

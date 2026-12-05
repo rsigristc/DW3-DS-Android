@@ -6,7 +6,13 @@ Prueba de concepto Android para ejecutar **Digimon World 2003 (Europa)** y aprov
 - Samsung Galaxy Z Fold y otros plegables compatibles con Jetpack WindowManager.
 - Tablets o pantallas grandes, con división lógica adaptable.
 
-La aplicación incluye el núcleo PCSX-ReARMed, una capa Android basada en LibretroDroid y un panel complementario que lee el estado del juego desde la RAM emulada. **No incluye ROM, BIOS ni parches.** La versión **1.7** es la release actual. El anuncio público, la licencia y cómo compilar están en el [README raíz](../README.md).
+La aplicación incluye el núcleo PCSX-ReARMed, una capa Android basada en LibretroDroid y un panel complementario que lee el estado del juego desde la RAM emulada. **No incluye ROM, BIOS ni parches.** La versión **2.0** es la release actual. El anuncio público, la licencia y cómo compilar están en el [README raíz](../README.md).
+
+## Estado 2.0
+
+- **Inicio** muestra el personaje, la ubicación, el equipo y sus niveles, junto con las versiones de DS Companion y Harmony.
+- **Ajustes → Pantalla** incluye el formato **Rellenar**. **Soporte** abre el reporte del proyecto elegido en GitHub.
+- El panel secundario se oculta al minimizar o bloquear la consola. La app reconoce los BIN de Harmony Beta 2.5 y 2.6 Hot Fix. Consulta el [changelog bilingüe](CHANGELOG.md).
 
 ## Estado 1.7
 
@@ -125,7 +131,7 @@ La USA `SLUS-01436` se reconoce por SHA-1 o por el serial del disco y arranca en
 
 ## Uso
 
-1. Instala `DW2003-Dual-Screen-v1.7.apk` en un dispositivo Android ARM64. Si ya tienes una versión oficial firmada, usa el actualizador de la app.
+1. Instala `DW2003-Dual-Screen-v2.0.apk` en un dispositivo Android ARM64. Si ya tienes una versión oficial firmada, usa el actualizador de la app.
 2. Abre la aplicación y pulsa **Seleccionar BIN**.
 3. Elige tu copia personal ya parcheada, la imagen original europea o Digimon World 3 USA (`SLUS-01436`). En USA no hay viaje rápido ni guía de Flawe.
 4. En AYN Thor, la aplicación moverá automáticamente el panel complementario a la segunda pantalla disponible.

@@ -60,7 +60,6 @@ class DigiviceDashboardView(
     private var fishingPreview = false
     private var travelMenuOpen = false
     private var travelScroll = 0f
-    private var modsScroll = 0f
     private var pageScroll = 0f
     private var pageScrollMax = 0f
     private var pageScrollKey = ""
@@ -162,19 +161,13 @@ class DigiviceDashboardView(
         }
     private val tamerIdle: Bitmap by lazy { transparentSprite(R.drawable.tamer_idle) }
     private val tamerFishing: Bitmap by lazy { transparentSprite(R.drawable.tamer_fishing) }
-    private val digimonSprites: Map<Int, Bitmap> by lazy {
-        mapOf(
-            0 to transparentSprite(R.drawable.digimon_kotemon),
-            1 to transparentSprite(R.drawable.digimon_kumamon),
-            2 to transparentSprite(R.drawable.digimon_monmon),
-            3 to transparentSprite(R.drawable.digimon_agumon),
-            4 to transparentSprite(R.drawable.digimon_veemon),
-            5 to transparentSprite(R.drawable.digimon_guilmon),
-            6 to transparentSprite(R.drawable.digimon_renamon),
-            7 to transparentSprite(R.drawable.digimon_patamon),
-            8 to transparentSprite(R.drawable.digimon_terriermon)
-        )
-    }
+    var ivySprite: Bitmap? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            invalidate()
+        }
+    private val digimonSprites = PartnerSprites(resources)
     private val radarBitmaps: Map<Pair<ServerRegion, SectorRegion>, Bitmap> by lazy {
         mapOf(
             (ServerRegion.ASUKA to SectorRegion.UNKNOWN) to bitmap(R.drawable.map_asuka_overview),
@@ -642,14 +635,14 @@ class DigiviceDashboardView(
         val tamerBounds = RectF(bounds.left, nextTop, bounds.right, tamerBottom)
         drawPanel(canvas, tamerBounds, tr("ESTADO DEL TAMER", "TAMER STATUS"))
         val showFishing = snapshot.isFishing || fishingPreview
-        val sprite = if (showFishing) tamerFishing else tamerIdle
+        val sprite = if (snapshot.ivyActive) ivySprite else if (showFishing) tamerFishing else tamerIdle
         val spriteBounds = RectF(
             tamerBounds.left + dp(16f),
             tamerBounds.top + dp(34f),
             tamerBounds.left + min(tamerBounds.width() * .37f, dp(112f)),
             tamerBounds.bottom - dp(15f)
         )
-        drawPixelBitmap(canvas, sprite, spriteBounds, dp(92f))
+        if (sprite != null) drawPixelBitmap(canvas, sprite, spriteBounds, dp(92f))
         val textX = max(spriteBounds.right + dp(13f), tamerBounds.left + tamerBounds.width() * .43f)
         drawText(canvas, "TAMER · ${snapshot.tamerName.uppercase()}", textX, tamerBounds.top + dp(47f), dp(14f), WHITE, true)
         val activity = when {
@@ -2004,10 +1997,19 @@ class DigiviceDashboardView(
             Paint.Align.CENTER
         )
         hitTargets += add to { actions.onAddCustomCheat() }
-        var y = add.bottom + dp(8f) - modsScroll
-        (CheatCatalog.all + customCheats).forEach { cheat ->
-            val row = RectF(bounds.left + dp(10f), y, bounds.right - dp(10f), y + dp(52f))
-            if (row.bottom > add.bottom + dp(4f) && row.top < bounds.bottom - dp(8f)) {
+        val viewport = RectF(add.left, add.bottom + dp(8f), add.right, bounds.bottom - dp(8f))
+        if (viewport.isEmpty) return
+        val cheats = CheatCatalog.all + customCheats
+        val rowHeight = dp(52f)
+        val stride = dp(58f)
+        val listBottom = viewport.top + max(0f, (cheats.size - 1) * stride + rowHeight)
+        withScrollablePage(canvas, viewport, listBottom) { _ ->
+            cheats.forEachIndexed { index, cheat ->
+                val y = viewport.top + index * stride
+                val row = RectF(viewport.left, y, viewport.right, y + rowHeight)
+                if (row.bottom - pageScroll <= viewport.top || row.top - pageScroll >= viewport.bottom) {
+                    return@forEachIndexed
+                }
                 paint.color = PANEL_INNER
                 canvas.drawRoundRect(row, dp(6f), dp(6f), paint)
                 val enabled = cheat.id in enabledCheats
@@ -2016,31 +2018,34 @@ class DigiviceDashboardView(
                 canvas.drawRoundRect(toggle, dp(5f), dp(5f), paint)
                 drawText(canvas, if (enabled) "ON" else "OFF", toggle.centerX(), toggle.centerY() + dp(4f), dp(10f), if (enabled) Color.rgb(2, 16, 22) else WHITE, true, Paint.Align.CENTER)
                 val custom = cheat.id.startsWith("custom_")
+                var textRight = toggle.left
                 if (custom) {
                     val remove = RectF(toggle.left - dp(54f), row.top + dp(12f), toggle.left - dp(8f), row.bottom - dp(12f))
                     paint.color = Color.rgb(72, 24, 28)
                     canvas.drawRoundRect(remove, dp(5f), dp(5f), paint)
                     drawText(canvas, "✕", remove.centerX(), remove.centerY() + dp(4f), dp(11f), RED, true, Paint.Align.CENTER)
-                    hitTargets += remove to { actions.onRemoveCustomCheat(cheat.id) }
+                    hitInPage(remove) { actions.onRemoveCustomCheat(cheat.id) }
+                    textRight = remove.left
                 }
-                drawText(canvas, displayCase(CompanionUiText.cheatLabel(language, cheat)), row.left + dp(10f), row.top + dp(18f), dp(11f), WHITE, true)
+                val textLeft = row.left + dp(10f)
+                val textWidth = textRight - textLeft - dp(6f)
+                val title = displayCase(CompanionUiText.cheatLabel(language, cheat))
+                drawText(canvas, ellipsize(title, textWidth, dp(11f), true), textLeft, row.top + dp(18f), dp(11f), WHITE, true)
                 val detail = if (custom) cheat.code else CompanionUiText.cheatDetail(language, cheat)
-                drawText(canvas, detail, row.left + dp(10f), row.top + dp(36f), dp(8f), MUTED)
-                hitTargets += toggle to { actions.onCheatToggle(cheat.id, !enabled) }
+                drawText(canvas, ellipsize(detail, textWidth, dp(8f), false), textLeft, row.top + dp(36f), dp(8f), MUTED)
+                hitInPage(toggle) { actions.onCheatToggle(cheat.id, !enabled) }
             }
-            y += dp(58f)
         }
-        val maxScroll = max(0f, y + modsScroll - bounds.bottom + dp(8f))
-        modsScroll = modsScroll.coerceIn(0f, maxScroll)
     }
 
-    private fun withScrollablePage(canvas: Canvas, viewport: RectF, draw: ((Float) -> Unit) -> Unit) {
+    private fun withScrollablePage(canvas: Canvas, viewport: RectF, knownBottom: Float? = null, draw: ((Float) -> Unit) -> Unit) {
         if (pageScrollKey != selectedTab) {
             pageScroll = 0f
             pageScrollKey = selectedTab
         }
         pageViewport = viewport
-        var contentBottom = viewport.top
+        var contentBottom = knownBottom ?: viewport.top
+        if (knownBottom != null) pageScroll = pageScroll.coerceIn(0f, max(0f, knownBottom - viewport.bottom))
         canvas.save()
         canvas.clipRect(viewport)
         canvas.translate(0f, -pageScroll)
@@ -2130,14 +2135,7 @@ class DigiviceDashboardView(
 
     private fun bitmap(resourceId: Int): Bitmap = BitmapFactory.decodeResource(resources, resourceId)
 
-    private fun transparentSprite(resourceId: Int): Bitmap {
-        val source = bitmap(resourceId).copy(Bitmap.Config.ARGB_8888, true)
-        val pixels = IntArray(source.width * source.height)
-        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
-        val masked = TransparencyMask.clearEdgeConnectedWhite(pixels, source.width, source.height)
-        source.setPixels(masked, 0, source.width, 0, 0, source.width, source.height)
-        return source
-    }
+    private fun transparentSprite(resourceId: Int): Bitmap = PartnerSprites.transparentSprite(resources, resourceId)
 
     private fun drawPanel(canvas: Canvas, bounds: RectF, title: String, titleAlign: Paint.Align = Paint.Align.LEFT) {
         paint.style = Paint.Style.FILL
@@ -2334,14 +2332,7 @@ class DigiviceDashboardView(
                     true
                 }
             }
-            selectedTab == TAB_MODS -> {
-                val next = (modsScroll + delta).coerceAtLeast(0f)
-                if (next == modsScroll) false else {
-                    modsScroll = next
-                    true
-                }
-            }
-            pageScrollMax > 0f -> {
+            pageViewport != null && pageScrollMax > 0f -> {
                 val next = (pageScroll + delta).coerceIn(0f, pageScrollMax)
                 if (next == pageScroll) false else {
                     pageScroll = next

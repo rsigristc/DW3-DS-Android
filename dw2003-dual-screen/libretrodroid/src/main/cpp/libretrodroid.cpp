@@ -590,6 +590,10 @@ void LibretroDroid::refreshAspectRatio() {
     video->updateAspectRatio(getAspectRatio());
 }
 
+void LibretroDroid::setFillViewport(bool enabled) {
+    if (video) video->setFillViewport(enabled);
+}
+
 void LibretroDroid::setRumbleEnabled(bool enabled) {
     rumbleEnabled = enabled;
 }

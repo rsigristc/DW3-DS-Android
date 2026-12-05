@@ -2,11 +2,15 @@ package com.digitaladventure.dw2003
 
 import android.app.AlertDialog
 import android.app.Dialog
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.provider.OpenableColumns
@@ -51,6 +55,7 @@ import com.digitaladventure.dw2003.data.MapRegionCatalog
 import com.digitaladventure.dw2003.data.ServerRegion
 import com.digitaladventure.dw2003.data.GameStateRepository
 import com.digitaladventure.dw2003.model.GameMode
+import com.digitaladventure.dw2003.model.PartyPreviewMember
 import com.digitaladventure.dw2003.model.GameSnapshot
 import com.digitaladventure.dw2003.ui.CompanionUiText
 import com.digitaladventure.dw2003.emulation.BiosManager
@@ -64,6 +69,9 @@ import com.digitaladventure.dw2003.emulation.PadStep
 import com.digitaladventure.dw2003.emulation.RetroPadButton
 import com.digitaladventure.dw2003.emulation.RomVerifier
 import com.digitaladventure.dw2003.emulation.SaveManager
+import com.digitaladventure.dw2003.emulation.SaveAvatarReader
+import com.digitaladventure.dw2003.emulation.SavedGamePreview
+import com.digitaladventure.dw2003.ui.CompanionHomeView
 import com.digitaladventure.dw2003.emulation.QuickStateManager
 import com.digitaladventure.dw2003.ui.AdaptiveDualPaneLayout
 import com.digitaladventure.dw2003.ui.AnalogStickMath
@@ -76,7 +84,7 @@ import com.digitaladventure.dw2003.ui.CompanionPresentation
 import com.digitaladventure.dw2003.ui.DashboardActions
 import com.digitaladventure.dw2003.ui.DigiviceDashboardView
 import com.digitaladventure.dw2003.ui.GamePlaceholderView
-import com.digitaladventure.dw2003.ui.GameSetupView
+import com.digitaladventure.dw2003.ui.CompanionSettingsView
 import com.digitaladventure.dw2003.ui.PadDirection
 import com.digitaladventure.dw2003.ui.PaneArrangement
 import com.digitaladventure.dw2003.ui.QuickAction
@@ -108,6 +116,10 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
     private lateinit var saveManager: SaveManager
     private lateinit var biosManager: BiosManager
     private val updateChecker = AppUpdateChecker()
+    private var appVersionCurrent = false
+    private var latestHarmonyReleaseTag: String? = null
+    private var homeUpdates: java.lang.ref.WeakReference<CompanionHomeView>? = null
+    private var homeHarmonyTag: String? = null
     private lateinit var customCheats: CustomCheatStore
     private lateinit var crashLog: CrashLogStore
     private lateinit var windowInfoAdapter: WindowInfoTrackerCallbackAdapter
@@ -116,6 +128,20 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
     private var dualLayout: AdaptiveDualPaneLayout? = null
     private var localDashboard: DigiviceDashboardView? = null
     private var presentation: CompanionPresentation? = null
+    private var presentationForeground = false
+    private var presentationTopResumed = false
+    private var presentationRetry: Job? = null
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
+    private val powerManager by lazy { getSystemService(PowerManager::class.java) }
+    private val presentationScreenEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                dismissPresentation()
+            } else {
+                updatePresentation()
+            }
+        }
+    }
     private var retroView: GLRetroView? = null
     private var virtualController: VirtualControllerView? = null
     private var quickStateManager: QuickStateManager? = null
@@ -128,6 +154,8 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
     private var remoteCompanionConnected = false
     private val remoteTelemetrySequence = AtomicInteger()
     private var settingsDialog: Dialog? = null
+    private var settingsPage: CompanionSettingsView? = null
+    private var settingsSection = CompanionSettingsView.Section.DISPLAY
     private var dualContentActive = false
     private var skipNextAutoSave = false
     private var fastForward = false
@@ -264,7 +292,9 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (dualContentActive) {
+                if (!dualContentActive && settingsPage?.isAttachedToWindow == true) {
+                    showSetup()
+                } else if (dualContentActive) {
                     showAppMenu()
                 } else {
                     isEnabled = false
@@ -292,6 +322,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                     notifyAuctionIfNeeded(snapshot)
                     localDashboard?.submitSnapshot(snapshot)
                     presentation?.submitSnapshot(snapshot)
+                    homeUpdates?.get()?.takeIf { it.isAttachedToWindow }?.let { showLiveHome(it, snapshot) }
                     syncDashboardExtras()
                     applyImageForMode(snapshot.mode)
                 }
@@ -299,13 +330,22 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         }
 
         crashLog.note("activity-create")
-        val stored = getPreferences(MODE_PRIVATE).getString(PREF_ROM_URI, null)
-        if (stored != null) bootRom(Uri.parse(stored)) else showSetup()
+        showSetup()
         checkForAppUpdate(manual = false) { checkHarmony(manual = false) }
     }
 
     override fun onStart() {
         super.onStart()
+        ContextCompat.registerReceiver(
+            this,
+            presentationScreenEvents,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         remoteServer.start()
         val consumer = Consumer<androidx.window.layout.WindowLayoutInfo> { layout ->
             val feature = layout.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
@@ -313,10 +353,12 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         }
         windowInfoConsumer = consumer
         windowInfoAdapter.addWindowLayoutInfoListener(this, ContextCompat.getMainExecutor(this), consumer)
-        updatePresentation()
     }
 
     override fun onStop() {
+        presentationForeground = false
+        dismissPresentation()
+        unregisterReceiver(presentationScreenEvents)
         windowInfoConsumer?.let(windowInfoAdapter::removeWindowLayoutInfoListener)
         windowInfoConsumer = null
         memoryPoller?.stop()
@@ -328,11 +370,16 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
 
     override fun onResume() {
         super.onResume()
+        presentationForeground = true
+        updatePresentation()
         applyAudioAndSpeed()
         memoryPoller?.start()
     }
 
     override fun onPause() {
+        presentationForeground = false
+        presentationTopResumed = false
+        dismissPresentation()
         val releasedTriggers = triggerInput.releaseAll()
         retroView?.let { view ->
             releasedTriggers.forEach { sendTrigger(view, it) }
@@ -356,8 +403,8 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         emulatorEventsJob = null
         travelJob?.cancel()
         settingsDialog?.dismiss()
-        presentation?.dismiss()
-        presentation = null
+        presentationForeground = false
+        dismissPresentation()
         retroView?.let { view ->
             lifecycle.removeObserver(view)
             runCatching { view.onDestroy() }
@@ -369,10 +416,106 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
     }
 
     private fun showSetup() {
+        settingsPage = null
         dualContentActive = false
-        presentation?.dismiss()
-        presentation = null
-        setContentView(createSetupView())
+        dismissPresentation()
+        setContentView(createHomeView())
+    }
+
+    private fun createHomeView(onClose: (() -> Unit)? = null): CompanionHomeView {
+        val prefs = getPreferences(MODE_PRIVATE)
+        val language = resolvedLanguage()
+        val rom = prefs.getString(PREF_ROM_URI, null)?.let(Uri::parse)
+        val discName = rom?.let { prefs.getString(PREF_ROM_NAME, null) ?: it.lastPathSegment }
+        val hash = prefs.getString(PREF_ROM_SHA1, null)
+        val tag = storedHarmonyTag(rom)
+        val harmonyVersion = tag?.removePrefix("harmony-beta")?.let {
+            if (it == "2.6") "Beta 2.6 Hot Fix" else "Beta $it"
+        }
+        fun label(es: String, en: String) = CompanionUiText.pick(language, es, en)
+        val home = CompanionHomeView(
+            this, language, installedVersionName(), harmonyVersion, discName, onClose != null,
+            onPlay = { if (onClose != null) onClose() else rom?.let(::bootRom) },
+            onPickDisc = { openRom.launch(arrayOf("application/octet-stream", "*/*")) },
+            onSettings = { showSettingsPage() },
+            onUpdates = {
+                showHomeActions(label("Actualizaciones", "Updates"), listOf(
+                    label("Actualizar DS Companion", "Update DS Companion") to { checkForAppUpdate(manual = true) },
+                    label("Instalar o actualizar Harmony", "Install or update Harmony") to { checkHarmony(manual = true) }
+                ))
+            },
+            onMemoryCard = {
+                showHomeActions("Memory Card", listOf(
+                    label("Importar Memory Card", "Import Memory Card") to {
+                        openMemoryCard.launch(arrayOf("application/octet-stream", "*/*"))
+                    },
+                    label("Exportar Memory Card", "Export Memory Card") to ::requestMemoryCardExport
+                ))
+            },
+            onBios = { openBios.launch(arrayOf("application/octet-stream", "*/*")) },
+            onSupport = {
+                val actions = mutableListOf(label("Reportar problema", "Report a problem") to ::showProblemReport)
+                if (crashLog.hasLog()) actions.add(label("Ver último crash", "View last crash") to ::showCrashLog)
+                showHomeActions(label("Soporte", "Support"), actions)
+            }
+        )
+        homeUpdates = java.lang.ref.WeakReference(home)
+        homeHarmonyTag = tag
+        refreshHomeUpdateStatus()
+        if (!showLiveHome(home, repository.snapshot.value) && rom != null) {
+            lifecycleScope.launch {
+                val (save, avatar) = withContext(Dispatchers.IO) {
+                    val fileName = when {
+                        storedRomVariant() == RomVerifier.Variant.USA -> "BASLUS-01436DMW3-USA"
+                        tag in setOf("harmony-beta2.0", "harmony-beta2.1", "harmony-beta2.5", "harmony-beta2.6") ||
+                            hash == RomVerifier.HARMONY_TERRIERMON_SHA1 -> "BESLES-03936H9PT-EUR"
+                        else -> "BESLES-03936DMW3-EUR"
+                    }
+                    val preview = runCatching { SavedGamePreview.latest(saveManager.load(), fileName) }.getOrNull()
+                    val sprite = preview?.let {
+                        runCatching { SaveAvatarReader.read(contentResolver, rom, it.ivy, tag) }.getOrNull()
+                    }
+                    preview to sprite
+                }
+                if (!showLiveHome(home, repository.snapshot.value)) {
+                    home.setGamePreview(save?.name, save?.mapId?.takeIf { AreaCatalog.knownName(it) != null }
+                        ?.let { CompanionUiText.area(language, it) }, avatar, save?.slotNumber, save?.party.orEmpty())
+                }
+            }
+        }
+        return home
+    }
+
+    private fun showLiveHome(home: CompanionHomeView, snapshot: GameSnapshot): Boolean {
+        if (!home.inGame || retroView == null || !snapshot.isLive || !snapshot.gameStarted) return false
+        val map = snapshot.publicMapId.takeIf { AreaCatalog.knownName(it) != null } ?: snapshot.mapId
+        val location = CompanionUiText.area(resolvedLanguage(), map)
+        val avatar = if (snapshot.ivyActive) playingIvySprite else playingJuniorSprite
+        home.setGamePreview(snapshot.tamerName, location, avatar, null,
+            snapshot.party.map { PartyPreviewMember(it.profileId, it.level) })
+        return true
+    }
+
+    private fun storedHarmonyTag(rom: Uri?): String? {
+        val prefs = getPreferences(MODE_PRIVATE)
+        return RomVerifier.harmonyReleaseTag(prefs.getString(PREF_ROM_SHA1, null))
+            ?: prefs.getString("harmony_tag", null).takeIf {
+                rom?.scheme == "file" && rom.path == prefs.getString("harmony_file", null)
+            }
+    }
+
+    private fun refreshHomeUpdateStatus() {
+        val remote = latestHarmonyReleaseTag
+        val displayed = homeHarmonyTag
+        homeUpdates?.get()?.showUpdateStatus(appVersionCurrent,
+            remote != null && displayed != null && !HarmonyInstaller.isNewer(remote, displayed))
+    }
+
+    private fun showHomeActions(title: String, actions: List<Pair<String, () -> Unit>>) {
+        AlertDialog.Builder(this).setTitle(title)
+            .setItems(actions.map { it.first }.toTypedArray()) { _, index -> actions[index].second() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun showDemo() {
@@ -436,54 +579,61 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
 
     private fun showAppMenu() = showAppSettings()
 
-    private fun createSetupView(onClose: (() -> Unit)? = null) = GameSetupView(
-        this,
-        onSelectRom = { openRom.launch(arrayOf("application/octet-stream", "*/*")) },
-        onDemo = { showDemo() },
-        onImportBios = { openBios.launch(arrayOf("application/octet-stream", "*/*")) },
-        onImportSave = { openMemoryCard.launch(arrayOf("application/octet-stream", "*/*")) },
-        onExportSave = { requestMemoryCardExport() },
-        biosInstalled = biosManager.isInstalled,
-        hasSave = saveManager.hasSave,
-        modsEnabled = modsEnabled,
-        onModsChanged = ::setModsEnabled,
-        paneArrangementLabel = CompanionUiText.paneArrangement(resolvedLanguage(), paneArrangement()),
-        onPaneArrangement = ::showPaneArrangementMenu,
-        language = resolvedLanguage(),
-        languageLabel = CompanionUiText.languageSetting(resolvedLanguage(), languageSetting),
-        onLanguage = ::showLanguageMenu,
-        gameHudLabel = if (gameHudVisible()) {
-            CompanionUiText.pick(resolvedLanguage(), "HUD en el juego: visible", "Game HUD: visible")
-        } else {
-            CompanionUiText.pick(resolvedLanguage(), "HUD en el juego: oculto", "Game HUD: hidden")
-        },
-        onGameHud = ::toggleGameHud,
-        accelerateMemoryCard = getPreferences(MODE_PRIVATE).getBoolean(PREF_ACCELERATE_MEMORY_CARD, false),
-        onAccelerateMemoryCard = { enabled ->
-            getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_ACCELERATE_MEMORY_CARD, enabled).apply()
-            retroView?.updateVariables(memoryCardAccelerationVariable(enabled))
-        },
-        imageOptionsLabel = CompanionUiText.imageOptions(resolvedLanguage(), battleScale, videoFilter),
-        onImageOptions = ::showImageOptionsMenu,
-        performanceLabel = CompanionUiText.performanceMode(resolvedLanguage(), performanceMode),
-        onPerformance = ::showPerformanceMenu,
-        idleModeLabel = CompanionUiText.idleMode(resolvedLanguage(), idleMode),
-        onIdleMode = ::showIdleModeMenu,
-        idleDelayLabel = CompanionUiText.idleDelay(resolvedLanguage(), idleDelay),
-        onIdleDelay = ::showIdleDelayMenu,
-        remoteCompanionLabel = remoteServer.connectionLabel(),
-        onRemoteCompanion = ::showRemoteCompanionInfo,
-        ramProbeEnabled = false,
-        onRamProbeChanged = null,
-        onClose = onClose,
-        allowDemo = onClose == null,
-        onReturnToStart = if (onClose != null) ::returnToStartScreen else null,
-        hasCrashLog = crashLog.hasLog(),
-        onViewCrashLog = ::showCrashLog,
-        onCheckUpdate = { checkForAppUpdate(manual = true) },
-        onHarmonyUpdate = { checkHarmony(manual = true) },
-        initialTab = GameSetupView.lastSelectedTab
-    )
+    private fun populateSettings(page: CompanionSettingsView, section: CompanionSettingsView.Section) = with(page) {
+        val language = resolvedLanguage()
+        fun tr(es: String, en: String) = CompanionUiText.pick(language, es, en)
+        when (section) {
+            CompanionSettingsView.Section.DISPLAY -> {
+                choice(tr("Distribución de pantallas", "Screen layout"),
+                    tr("Elige dónde se ven el juego y el companion.", "Choose where the game and companion appear."),
+                    CompanionUiText.paneArrangement(language, paneArrangement()), ::showPaneArrangementMenu)
+                choice(tr("Formato de imagen", "Screen format"),
+                    tr("Ajusta el juego a la pantalla principal.", "Fit the game to the main display."),
+                    if (fillGameScreen()) tr("Rellenar", "Fill") else tr("Original", "Original"), ::showGameFormatMenu)
+                choice(tr("Escalado y filtros", "Upscaling and filters"),
+                    tr("Ajusta el filtro y la resolución del juego.", "Adjust the game filter and resolution."),
+                    CompanionUiText.imageOptions(language, battleScale, videoFilter), ::showImageOptionsMenu)
+            }
+            CompanionSettingsView.Section.GAME -> {
+                toggle(tr("HUD en el juego", "Game HUD"),
+                    tr("Mueve los controles rápidos entre las pantallas.", "Move the quick controls between screens."),
+                    gameHudVisible(), ::setGameHud)
+                toggle(tr("Acelerar Memory Card", "Fast Forward Memory Card Access"),
+                    tr("Acelera el acceso durante el guardado y la carga.", "Speed up card access during saving and loading."),
+                    getPreferences(MODE_PRIVATE).getBoolean(PREF_ACCELERATE_MEMORY_CARD, false)) { enabled ->
+                    getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_ACCELERATE_MEMORY_CARD, enabled).apply()
+                    retroView?.updateVariables(memoryCardAccelerationVariable(enabled))
+                }
+                toggle(tr("Pestaña de Mods", "Mods tab"),
+                    tr("Muestra los códigos opcionales en el companion.", "Show optional codes in the companion."),
+                    modsEnabled, ::setModsEnabled)
+                choice(tr("Rendimiento", "Performance"),
+                    tr("Ajusta la calidad y la fluidez del emulador.", "Adjust emulator quality and performance."),
+                    CompanionUiText.performanceMode(language, performanceMode), ::showPerformanceMenu)
+                if (dualContentActive) action(tr("Quitar BIN y volver a Inicio", "Clear BIN selection and return home"), onClick = ::returnToStartScreen)
+                else action(tr("Explorar interfaz", "Explore interface"), onClick = ::showDemo)
+            }
+            CompanionSettingsView.Section.APP -> {
+                choice(tr("Idioma del panel", "Companion language"),
+                    tr("El modo automático sigue el idioma del juego.", "Automatic follows the game language."),
+                    CompanionUiText.languageSetting(language, languageSetting), ::showLanguageMenu)
+                choice(tr("Protección OLED", "OLED protection"),
+                    tr("Configura qué hace el panel cuando queda inactivo.", "Choose what the companion does when idle."),
+                    CompanionUiText.idleMode(language, idleMode), ::showIdleModeMenu)
+                choice(tr("Espera OLED", "OLED delay"),
+                    tr("Tiempo de inactividad antes de activar la protección.", "Idle time before OLED protection begins."),
+                    CompanionUiText.idleDelay(language, idleDelay), ::showIdleDelayMenu)
+                choice("Pocket Companion", tr("Conexión con un panel remoto por Wi-Fi.", "Connect a remote companion pane over Wi-Fi."),
+                    remoteServer.connectionLabel(), ::showRemoteCompanionInfo)
+                action(tr("Reportar problema", "Report a problem"), onClick = ::showProblemReport)
+                if (crashLog.hasLog()) action(tr("Ver último crash", "View last crash"), onClick = ::showCrashLog)
+                if (!biosManager.isInstalled) note(tr(
+                    "Con el BIOS HLE, el juego puede quedarse comprobando la tarjeta al guardar. Puedes importar un BIOS PAL desde Inicio.",
+                    "With HLE BIOS, the game may get stuck checking the card during a save. Import a PAL BIOS from Home."
+                ))
+            }
+        }
+    }
 
     private fun showAppSettings() {
         if (isFinishing || isDestroyed) return
@@ -493,10 +643,29 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         }
         settingsDialog?.dismiss()
         val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        dialog.setContentView(createSetupView { dialog.dismiss() })
-        dialog.setOnDismissListener { settingsDialog = null }
+        dialog.setContentView(createHomeView { dialog.dismiss() })
+        dialog.setOnDismissListener {
+            settingsDialog = null
+            settingsPage = null
+        }
         settingsDialog = dialog
         dialog.show()
+    }
+
+    private fun showSettingsPage() {
+        val dialog = settingsDialog
+        val view = CompanionSettingsView(this, resolvedLanguage(), settingsSection, { settingsSection = it },
+            onHome = {
+                settingsPage = null
+                if (dialog == null) showSetup()
+                else dialog.setContentView(createHomeView { dialog.dismiss() })
+            }, populate = { section -> populateSettings(this, section) })
+        settingsPage = view
+        if (dialog == null) setContentView(view) else dialog.setContentView(view)
+    }
+
+    private fun refreshSettingsPage() {
+        if (settingsPage?.isAttachedToWindow == true) showSettingsPage()
     }
 
     private fun showRemoteCompanionInfo() {
@@ -545,6 +714,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                     .apply()
                 dualLayout?.setArrangement(selected)
                 dialog.dismiss()
+                refreshSettingsPage()
                 toast(
                     CompanionUiText.paneArrangement(CompanionLanguage.SPANISH, selected),
                     CompanionUiText.paneArrangement(CompanionLanguage.ENGLISH, selected),
@@ -570,11 +740,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                     .apply()
                 applyCompanionLanguage()
                 dialog.dismiss()
-                if (settingsDialog != null) {
-                    showAppSettings()
-                } else if (!dualContentActive) {
-                    showSetup()
-                }
+                refreshSettingsPage()
             }
             .setNegativeButton(CompanionUiText.pick(language, "Cancelar", "Cancel"), null)
             .show()
@@ -711,6 +877,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
             isFocusableInTouchMode = true
             requestFocus()
         }
+        view.setFillGameViewport(fillGameScreen())
         retroView = view
         remoteInputApplier?.releaseAll()
         remoteInputApplier = RemoteInputApplier(
@@ -752,6 +919,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
             addView(controller, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         attachDualContent(gameSurface)
+        loadGameAvatars(uri, view)
 
         val romVariant = storedRomVariant()
         if (romVariant == RomVerifier.Variant.USA) {
@@ -968,6 +1136,29 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         updatePresentation()
     }
 
+    private var playingIvySprite: android.graphics.Bitmap? = null
+    private var playingJuniorSprite: android.graphics.Bitmap? = null
+
+    private fun loadGameAvatars(uri: Uri, game: GLRetroView) {
+        playingIvySprite = null
+        playingJuniorSprite = null
+        val tag = storedHarmonyTag(uri)
+        lifecycleScope.launch {
+            val (junior, ivy) = withContext(Dispatchers.IO) {
+                fun read(ivy: Boolean) = runCatching {
+                    SaveAvatarReader.read(contentResolver, uri, ivy, tag)
+                }.getOrNull()
+                read(false) to read(true)
+            }
+            if (retroView !== game) return@launch
+            playingJuniorSprite = junior
+            playingIvySprite = ivy
+            localDashboard?.ivySprite = ivy
+            presentation?.setIvySprite(ivy)
+            homeUpdates?.get()?.takeIf { it.isAttachedToWindow }?.let { showLiveHome(it, repository.snapshot.value) }
+        }
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val view = retroView
         if (view != null && keyCode in GAME_KEYS) {
@@ -1005,57 +1196,91 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         return super.dispatchGenericMotionEvent(event)
     }
 
-    private fun updatePresentation() {
-        if (!dualContentActive) return
-        if (remoteCompanionConnected) {
-            presentation?.setOnDismissListener(null)
-            presentation?.dismiss()
-            presentation = null
-            dualLayout?.setGameOnly(true)
+    private fun dismissPresentation() {
+        presentationRetry?.cancel()
+        presentationRetry = null
+        val previous = presentation
+        presentation = null
+        previous?.setOnDismissListener(null)
+        previous?.dismiss()
+    }
+
+    private fun updatePresentation(retryOnFailure: Boolean = true) {
+        if (!presentationForeground || !dualContentActive || isFinishing || isDestroyed) return
+        if (android.os.Build.VERSION.SDK_INT >= 29 && !presentationTopResumed) {
+            dismissPresentation()
             return
         }
-        val activityDisplayId = window.decorView.display?.displayId
+        // Some dual-screen firmware wakes the presentation display while
+        // the built-in display is still showing the lock screen.
+        if (powerManager?.isInteractive != true || keyguard?.isKeyguardLocked != false ||
+            keyguard?.isDeviceLocked != false) {
+            dismissPresentation()
+            return
+        }
+        val activityDisplayId = window.decorView.display?.displayId ?: android.view.Display.DEFAULT_DISPLAY
         val secondary = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-            .firstOrNull { it.displayId != activityDisplayId }
-        if (secondary == null) {
-            presentation?.dismiss()
-            presentation = null
-            dualLayout?.setGameOnly(false)
+            .firstOrNull { it.displayId != activityDisplayId && it.isValid && it.state != android.view.Display.STATE_OFF }
+        if (remoteCompanionConnected || secondary == null) {
+            dismissPresentation()
+            dualLayout?.setGameOnly(remoteCompanionConnected)
             return
         }
-        if (presentation?.display?.displayId == secondary.displayId) return
-        presentation?.dismiss()
-        presentation = CompanionPresentation(this, secondary, dashboardActions()).also {
-            it.setOnDismissListener {
+        if (presentation?.let { it.isShowing && it.display.displayId == secondary.displayId } == true) return
+        dismissPresentation()
+        try {
+            val next = CompanionPresentation(this, secondary, dashboardActions())
+            next.setOnDismissListener {
+                if (presentation !== next) return@setOnDismissListener
                 presentation = null
                 dualLayout?.setGameOnly(false)
+                retryPresentation()
             }
-            it.show()
-            it.submitSnapshot(repository.snapshot.value)
-            it.setControlsVisible(virtualControlsVisible())
-            it.setGameHudVisible(gameHudVisible())
+            next.show()
+            presentation = next
+            next.submitSnapshot(repository.snapshot.value)
+            next.setIvySprite(playingIvySprite)
+            next.setControlsVisible(virtualControlsVisible())
+            next.setLanguage(resolvedLanguage())
             syncDashboardExtras()
+            dualLayout?.setGameOnly(true)
+        } catch (error: android.view.WindowManager.InvalidDisplayException) {
+            Log.w("CompanionDisplay", "Secondary display changed before show", error)
+            dualLayout?.setGameOnly(false)
+            if (retryOnFailure) retryPresentation()
         }
-        dualLayout?.setGameOnly(true)
+    }
+
+    private fun retryPresentation() {
+        if (!presentationForeground || !dualContentActive || presentationRetry?.isActive == true) return
+        presentationRetry = lifecycleScope.launch {
+            delay(350)
+            presentationRetry = null
+            updatePresentation(retryOnFailure = false)
+        }
     }
 
     private fun setRemoteCompanionConnected(connected: Boolean) {
         if (remoteCompanionConnected == connected) return
         remoteCompanionConnected = connected
-        if (connected) {
-            presentation?.setOnDismissListener(null)
-            presentation?.dismiss()
-            presentation = null
-            dualLayout?.setGameOnly(true)
-        } else {
-            updatePresentation()
-        }
+        updatePresentation()
         syncDashboardExtras()
     }
 
     override fun onDisplayAdded(displayId: Int) = updatePresentation()
     override fun onDisplayRemoved(displayId: Int) = updatePresentation()
-    override fun onDisplayChanged(displayId: Int) = Unit
+    override fun onDisplayChanged(displayId: Int) = updatePresentation()
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) updatePresentation()
+    }
+
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        presentationTopResumed = isTopResumedActivity
+        if (isTopResumedActivity) updatePresentation() else dismissPresentation()
+    }
 
     private fun displayName(uri: Uri): String {
         if (uri.scheme == "file") return uri.lastPathSegment ?: "Harmony.bin"
@@ -1457,12 +1682,18 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         // Neither the field START list nor its Map page loads STSTATUS.
         // Cancel unwinds both pages. The first × lands on START's Map page;
         // Flawe's atlas needs a second ×. Leftover dispatcher code is ignored.
+        if (worldMapOpen(controller)) return true
         repeat(3) {
             playPadSteps(FastTravelNavigator.dismissMenu())
         }
         delay(350)
         playPadSteps(FastTravelNavigator.pressStart())
-        delay(800)
+        val prefs = getPreferences(MODE_PRIVATE)
+        val harmonyTag = RomVerifier.harmonyReleaseTag(prefs.getString(PREF_ROM_SHA1, null))
+        // Harmony 2.6 can load the report bank before the first Start menu
+        // accepts input. Give its cold load time before sending the tab keys.
+        val deferredStart = harmonyTag == "harmony-beta2.6"
+        delay(if (deferredStart) 2_500 else 800)
         playPadSteps(FastTravelNavigator.stepsToMapFromUnknown())
         if (waitUntil(2500) { worldMapOpen(controller) }) {
             Log.i(TRAVEL_TAG, "world map after first cross ${travelRam(controller)}")
@@ -1688,9 +1919,13 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
+                latestHarmonyReleaseTag = null
+                refreshHomeUpdateStatus()
                 if (manual) toast("No se pudo consultar Harmony: ${error.message}", "Could not check Harmony: ${error.message}")
                 return@launch
             }
+            latestHarmonyReleaseTag = release.tag
+            refreshHomeUpdateStatus()
             val current = installedTag != null && !HarmonyInstaller.isNewer(release.tag, installedTag)
             if (!manual && (current || prefs.getString(PREF_HARMONY_DISMISSED_UPDATE, null) == release.tag)) return@launch
             val notes = withContext(Dispatchers.IO) { harmonyInstaller.notes(release) }
@@ -1805,6 +2040,8 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                 }
             }
             if (isFinishing || isDestroyed) return@launch
+            appVersionCurrent = status is AppUpdateStatus.Current
+            refreshHomeUpdateStatus()
             when (status) {
                 is AppUpdateStatus.Available -> {
                     val release = status.release
@@ -1893,6 +2130,87 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         }
     }
 
+    private fun showProblemReport() {
+        val language = resolvedLanguage()
+        fun label(es: String, en: String) = CompanionUiText.pick(language, es, en)
+        val snapshot = repository.snapshot.value
+        val prefs = getPreferences(MODE_PRIVATE)
+        val harmony = RomVerifier.harmonyReleaseTag(prefs.getString(PREF_ROM_SHA1, null))
+        val diagnostics = buildString {
+            appendLine("DS Companion ${installedVersionName()}")
+            appendLine("${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}")
+            appendLine("ROM: ${harmony ?: storedRomVariant().label}")
+            if (retroView != null) {
+                appendLine("Map: 0x${snapshot.publicMapId.toString(16)}")
+            }
+            append(label("Pantalla secundaria", "Secondary display"))
+            append(": ")
+            append(if (presentation?.isShowing == true) label("visible", "visible") else label("oculta", "hidden"))
+        }
+        val input = EditText(this).apply {
+            hint = label("Describe qué pasó y cómo reproducirlo", "Describe what happened and how to reproduce it")
+            minLines = 3
+            maxLines = 7
+            filters = arrayOf(android.text.InputFilter.LengthFilter(1500))
+        }
+        val companionTarget = android.widget.RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "DS Companion"
+        }
+        val harmonyTarget = android.widget.RadioButton(this).apply {
+            id = View.generateViewId()
+            text = label("Mod Harmony", "Harmony mod")
+        }
+        val targets = android.widget.RadioGroup(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(companionTarget)
+            addView(harmonyTarget)
+            check(companionTarget.id)
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (20 * resources.displayMetrics.density).toInt()
+            setPadding(padding, 0, padding, 0)
+            addView(targets)
+            addView(input)
+            addView(TextView(context).apply { text = diagnostics })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(label("Reportar problema", "Report a problem"))
+            .setMessage(label(
+                "Revisa los datos que se incluirán. GitHub abrirá un borrador de issue público para que lo revises y decidas si enviarlo.",
+                "Review the details below. GitHub opens a public issue draft for you to review and submit."
+            ))
+            .setView(form)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(label("Abrir en GitHub", "Open in GitHub"), null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val description = input.text.toString().trim()
+                if (description.isEmpty()) {
+                    input.error = label("Describe el problema", "Describe the problem")
+                    return@setOnClickListener
+                }
+                val forHarmony = targets.checkedRadioButtonId == harmonyTarget.id
+                val repo = if (forHarmony) "dw2003-qol-patch" else "DW3-DS-Android"
+                val product = if (forHarmony) "Harmony" else "DS Companion ${installedVersionName()}"
+                val uri = Uri.parse("https://github.com/rsigristc/$repo/issues/new").buildUpon()
+                    .appendQueryParameter("title", "$product · " +
+                        description.lineSequence().first().take(72))
+                    .appendQueryParameter("body", "$description\n\n---\n$diagnostics")
+                    .build()
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    dialog.dismiss()
+                } catch (_: android.content.ActivityNotFoundException) {
+                    toast("No hay un navegador disponible", "No browser is available")
+                }
+            }
+        }
+        dialog.show()
+    }
+
     private fun showCrashLog() {
         val language = resolvedLanguage()
         val text = crashLog.read().orEmpty().ifBlank {
@@ -1912,7 +2230,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
             .setPositiveButton(CompanionUiText.pick(language, "Cerrar", "Close"), null)
             .setNeutralButton(CompanionUiText.pick(language, "Borrar", "Clear")) { _, _ ->
                 crashLog.clear()
-                if (settingsDialog != null) showAppSettings()
+                refreshSettingsPage()
             }
             .setNegativeButton(CompanionUiText.pick(language, "Compartir", "Share")) { _, _ ->
                 val send = Intent(Intent.ACTION_SEND).apply {
@@ -1927,14 +2245,38 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
 
     private fun toggleGameHud() {
         val next = !gameHudVisible()
-        getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_GAME_HUD, next).apply()
-        syncDashboardExtras()
-        if (settingsDialog != null) showAppSettings()
+        setGameHud(next)
+        refreshSettingsPage()
         toast(
             if (next) "HUD del juego visible" else "HUD del juego oculto",
             if (next) "Game HUD visible" else "Game HUD hidden",
             Toast.LENGTH_SHORT
         )
+    }
+
+    private fun setGameHud(visible: Boolean) {
+        getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_GAME_HUD, visible).apply()
+        syncDashboardExtras()
+    }
+
+    private fun setFillGameScreen(fill: Boolean) {
+        getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_FILL_GAME_SCREEN, fill).apply()
+        retroView?.setFillGameViewport(fill)
+    }
+
+    private fun showGameFormatMenu() {
+        val language = resolvedLanguage()
+        fun tr(es: String, en: String) = CompanionUiText.pick(language, es, en)
+        AlertDialog.Builder(this)
+            .setTitle(tr("Formato de imagen", "Screen format"))
+            .setSingleChoiceItems(arrayOf(tr("Original", "Original"), tr("Rellenar (estirar)", "Fill (stretch)")),
+                if (fillGameScreen()) 1 else 0) { dialog, choice ->
+                setFillGameScreen(choice == 1)
+                dialog.dismiss()
+                refreshSettingsPage()
+            }
+            .setNegativeButton(tr("Cancelar", "Cancel"), null)
+            .show()
     }
 
     private fun showImageOptionsMenu() {
@@ -1948,6 +2290,15 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
             battleScale != BattleScale.OFF -> 1
             videoFilter == VideoFilter.SHARP -> 2
             else -> 0
+        }
+        val fit = android.widget.Switch(this).apply {
+            text = CompanionUiText.pick(language, "Llenar pantalla (estirar)", "Fill screen (stretch)")
+            isChecked = fillGameScreen()
+            val margin = (24 * resources.displayMetrics.density).toInt()
+            setPadding(margin, margin / 2, margin, margin / 2)
+            setOnCheckedChangeListener { _, fill ->
+                setFillGameScreen(fill)
+            }
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle(CompanionUiText.pick(language, "Imagen", "Image"))
@@ -1975,8 +2326,9 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                 applyImageForMode(repository.snapshot.value.mode)
                 syncDashboardExtras()
             }
+            .setView(fit)
             .setPositiveButton(CompanionUiText.pick(language, "Cerrar", "Close")) { _, _ ->
-                if (settingsDialog != null) showAppSettings()
+                refreshSettingsPage()
             }
             .create()
         dialog.show()
@@ -1989,6 +2341,9 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
             window.setDimAmount(0f)
         }
     }
+
+    private fun fillGameScreen(): Boolean =
+        getPreferences(MODE_PRIVATE).getBoolean(PREF_FILL_GAME_SCREEN, false)
 
     private fun showPerformanceMenu() {
         val options = PerformanceMode.entries
@@ -2005,7 +2360,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                     .apply()
                 retroView?.updateVariables(*enhancementVariables(battleScale.enhancementEnabled(repository.snapshot.value.mode)))
                 dialog.dismiss()
-                if (settingsDialog != null) showAppSettings()
+                refreshSettingsPage()
                 toast(
                     if (useLowEndPerformance()) {
                         "Rendimiento automático: más fluido en este móvil. Reinicia el BIN para aplicar dithering y frameskip."
@@ -2038,7 +2393,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                     .apply()
                 syncDashboardExtras()
                 dialog.dismiss()
-                if (settingsDialog != null) showAppSettings()
+                refreshSettingsPage()
             }
             .setNegativeButton(CompanionUiText.pick(language, "Cancelar", "Cancel"), null)
             .show()
@@ -2059,7 +2414,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                     .apply()
                 syncDashboardExtras()
                 dialog.dismiss()
-                if (settingsDialog != null) showAppSettings()
+                refreshSettingsPage()
             }
             .setNegativeButton(CompanionUiText.pick(language, "Cancelar", "Cancel"), null)
             .show()
@@ -2112,6 +2467,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         private const val PREF_ACCELERATE_MEMORY_CARD = "accelerate_memory_card"
         private const val PREF_BATTLE_SCALE = "battle_scale"
         private const val PREF_VIDEO_FILTER = "video_filter"
+        private const val PREF_FILL_GAME_SCREEN = "fill_game_screen"
         private const val PREF_PERFORMANCE = "performance_mode"
         private const val PREF_IDLE_MODE = "companion_idle_mode"
         private const val PREF_IDLE_DELAY = "companion_idle_delay"

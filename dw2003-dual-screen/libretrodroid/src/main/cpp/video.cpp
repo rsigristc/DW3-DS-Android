@@ -316,4 +316,9 @@ void Video::updateAspectRatio(float aspectRatio) {
     videoLayout.updateAspectRatio(aspectRatio);
 }
 
+void Video::setFillViewport(bool enabled) {
+    videoLayout.setFillViewport(enabled);
+    isDirty = true;
+}
+
 } //namespace libretrodroid

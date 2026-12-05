@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.0
+
+### Español
+
+Cambios desde la versión 1.7.
+
+- **Nueva portada.** La tarjeta Partida actual muestra el nombre y el sprite de Junior o Ivy, la ubicación, y los iconos y niveles de los Digimon del equipo. Con el juego abierto se actualiza en vivo. Al abrir la app, muestra la última ranura válida guardada en la Memory Card, con el número de ranura antes del mapa.
+- **Ajustes rediseñados.** Pantalla, Juego y Aplicación agrupan las opciones. El nuevo formato **Rellenar** permite usar toda la pantalla principal del AYN Thor y otros dispositivos compatibles.
+- **Pantalla secundaria.** El panel se oculta al cambiar de app, minimizar o bloquear el dispositivo. Se vuelve a abrir cuando la app recupera el primer plano y la pantalla secundaria está disponible.
+- **Harmony Beta 2.5 y 2.6 Hot Fix.** Reconoce ambos BIN públicos importados, reutiliza el catálogo compatible de evoluciones y técnicas, y ajusta la comprobación del viaje rápido en 2.6. La portada muestra por separado las versiones de DS Companion y Harmony e indica **Al día** tras consultarlas en GitHub.
+- **Exploración y Mods.** Exploración muestra a Ivy cuando es el personaje activo. En Mods, las filas y los botones quedan dentro del panel al desplazar la lista.
+- **Reportes de errores.** Desde Soporte se puede elegir DS Companion o Harmony. La app abre el formulario de GitHub del proyecto correspondiente con un resumen de diagnóstico que puedes revisar antes de enviar.
+
+### English
+
+Changes since version 1.7.
+
+- **New home screen.** The Current Game card shows Junior or Ivy's name and sprite, the current location, and each party member's icon and level. It updates live during play. On startup, it uses the last valid Memory Card save and displays the slot before the map name.
+- **Redesigned Settings.** Options are grouped into Display, Game, and Application. The new **Fill** format can use the entire main screen on the AYN Thor and other compatible devices.
+- **Secondary display.** The companion pane hides when you switch apps, minimize the app, or lock the device. It reopens when the app returns to the foreground and the secondary display is available.
+- **Harmony Beta 2.5 and 2.6 Hot Fix.** Recognizes both imported public BINs, uses the compatible digivolution and technique catalog, and adjusts fast-travel checks for 2.6. The home screen lists DS Companion and Harmony versions separately and shows **Up to date** after checking GitHub.
+- **Exploration and Mods.** Exploration displays Ivy when she is the active character. Mod rows and controls now stay within the panel when scrolling.
+- **Bug reports.** Choose DS Companion or Harmony from Support. The app opens the corresponding GitHub issue form with diagnostic details you can review before submitting.
+
 ## 1.7
 
 ### Español

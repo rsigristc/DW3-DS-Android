@@ -111,6 +111,7 @@ public:
     void onTouchEvent(float xAxis, float yAxis);
 
     void refreshAspectRatio();
+    void setFillViewport(bool enabled);
     float getAspectRatio();
 
     bool requiresVideoRefresh() const;

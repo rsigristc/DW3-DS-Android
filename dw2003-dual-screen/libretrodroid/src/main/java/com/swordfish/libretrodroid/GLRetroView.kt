@@ -120,6 +120,16 @@ class GLRetroView(
         LibretroDroid.setFrameSpeed(frameSpeed)
     }
 
+    @Volatile
+    private var fillGameViewport = false
+
+    fun setFillGameViewport(enabled: Boolean) {
+        fillGameViewport = enabled
+        queueEvent {
+            if (isGameLoaded && !isAborted) LibretroDroid.setFillViewport(fillGameViewport)
+        }
+    }
+
     @OnLifecycleEvent(Lifecycle.Event.ON_DESTROY)
     fun onDestroy() = catchExceptions {
         isEmulationReady = false
@@ -402,6 +412,7 @@ class GLRetroView(
         // Samsung and Fold devices often drop the EGL context after a long pause.
         // Rebuild the video backend on every new surface so resume does not draw with dead GL objects.
         LibretroDroid.onSurfaceCreated()
+        LibretroDroid.setFillViewport(fillGameViewport)
         applyRuntimeOptions()
     }
 
