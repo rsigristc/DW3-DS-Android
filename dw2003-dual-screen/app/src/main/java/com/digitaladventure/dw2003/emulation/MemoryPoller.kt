@@ -14,9 +14,11 @@ import com.digitaladventure.dw2003.data.OverlaySceneResolver
 import com.digitaladventure.dw2003.model.OverlayScene
 import com.digitaladventure.dw2003.data.OverlaySignatures
 import com.digitaladventure.dw2003.model.BattleEnemy
+import com.digitaladventure.dw2003.model.DigievolutionBonuses
 import com.digitaladventure.dw2003.model.GameMode
 import com.digitaladventure.dw2003.model.RamProbe
 import com.digitaladventure.dw2003.data.GameStateRepository
+import com.digitaladventure.dw2003.data.FieldFishingReader
 import com.digitaladventure.dw2003.data.PalLanguage
 import com.digitaladventure.dw2003.data.CompanionRomFeatures
 import com.digitaladventure.dw2003.data.OverlayLocationFinder
@@ -52,7 +54,9 @@ class MemoryPoller(
         HarmonyCatalog.loadAll(view.context.assets).associateWith(::GameStateReader)
     }
     private val reader = GameStateReader()
+    private val fishingReader = FieldFishingReader(features)
     private var detectedHarmony: HarmonyCatalog? = null
+    private var harmonyBonuses = emptyMap<Int, DigievolutionBonuses>()
     private var harmonyLanguageBanks = false
     private var cachedObjectiveLanguage: CompanionLanguage? = null
     private var job: Job? = null
@@ -224,6 +228,7 @@ class MemoryPoller(
         }
         if (detectedHarmony == null && areaId != 0 && features.ramBase == CompanionRomFeatures.PAL_RAM_BASE) {
             detectedHarmony = harmonyReaders.keys.firstOrNull { it.matches(::read) }
+            harmonyBonuses = detectedHarmony?.readBonuses(::read).orEmpty()
         }
         val harmony = detectedHarmony
         val harmonyPartner = if (harmony?.ninthPartner == true) read(HarmonyCatalog.PARTNER_OFFSET, HarmonyCatalog.RECORD_LENGTH) else null
@@ -244,7 +249,10 @@ class MemoryPoller(
             auction,
             guideKey,
             harmony != null,
-            harmonyPartner
+            harmonyPartner,
+            harmonyBonuses,
+            fieldFishing = scene == OverlayScene.FIELD && (areaId != 0 || mapId != 0) &&
+                runCatching { fishingReader.isFishing(::read) }.getOrDefault(false)
         )
         if (snapshot.enemies.isNotEmpty()) {
             cachedEnemies = snapshot.enemies

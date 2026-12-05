@@ -14,6 +14,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.StateListDrawable
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -25,6 +29,7 @@ import com.digitaladventure.dw2003.R
 import com.digitaladventure.dw2003.data.CompanionLanguage
 import com.digitaladventure.dw2003.data.GameStateReader
 import com.digitaladventure.dw2003.model.PartyPreviewMember
+import java.text.NumberFormat
 
 class CompanionHomeView(
     context: Context,
@@ -42,7 +47,9 @@ class CompanionHomeView(
     onSupport: () -> Unit
 ) : LinearLayout(context) {
     private val wide = resources.configuration.screenWidthDp >= 600
+    private val compactCards = resources.configuration.screenHeightDp <= 460
     private val saveLine = text("", 14f, MUTED)
+    private val percentFormat = NumberFormat.getPercentInstance(language.locale)
     private val teamRow = LinearLayout(context).apply { visibility = View.GONE }
     private val partnerSprites = PartnerSprites(resources)
     private var displayedParty = emptyList<PartyPreviewMember>()
@@ -67,7 +74,13 @@ class CompanionHomeView(
                 LayoutParams(dp(if (wide) 42 else 29), dp(34)).apply { marginEnd = dp(10) })
             addView(LinearLayout(context).apply {
                 orientation = VERTICAL
-                addView(title("DS Companion", 24f))
+                val name = "DS Companion"
+                addView(title(name, if (wide) 24f else 16f).apply {
+                    text = SpannableString("$name v$appVersion").apply {
+                        setSpan(RelativeSizeSpan(0.72f), name.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(ForegroundColorSpan(MUTED), name.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                })
                 addView(text("Digimon World 2003", 13f, MUTED))
             }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             if (wide) addView(text(tr("Inicio", "Home"), 14f, CYAN, true).apply {
@@ -105,15 +118,17 @@ class CompanionHomeView(
                 addView(teamRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
                 addView(saveLine.apply { setPadding(0, dp(6), 0, 0) })
             }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            val artSize = dp(if (wide) 144 else 112)
+            val artSize = dp(if (wide && !compactCards) 144 else 106)
             addView(LinearLayout(context).apply {
                 orientation = VERTICAL
                 addView(tamerName, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 addView(island, LayoutParams(artSize, artSize))
             }, LayoutParams(artSize, LayoutParams.WRAP_CONTENT))
         }
-        game.addView(preview, if (wide) LayoutParams(LayoutParams.MATCH_PARENT, dp(166), 1f)
-        else LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { preview.minimumHeight = dp(128) })
+        val previewHeight = if (compactCards) 124 else 166
+        game.addView(preview, if (wide) LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 1f)
+        else LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        preview.minimumHeight = dp(if (wide) previewHeight else 120)
         val play = action(
             when {
                 inGame -> tr("Volver al juego", "Return to the game")
@@ -121,15 +136,16 @@ class CompanionHomeView(
                 else -> tr("Seleccionar BIN", "Select BIN")
             }, if (discName == null && !inGame) onPickDisc else onPlay, primary = true
         )
-        game.addView(play, LayoutParams(LayoutParams.MATCH_PARENT, dp(51)))
+        game.addView(play, LayoutParams(LayoutParams.MATCH_PARENT, dp(if (compactCards) 46 else 51)))
         if (discName != null) {
             game.addView(action(tr("Cambiar BIN", "Change BIN"), onPickDisc), rowParams(43, 6))
         }
 
         updates.addView(banner(tr("Actualizaciones", "Updates")))
-        updates.addView(versionRow("DS Companion", "v$appVersion", appStatus), rowParams(54, 7))
+        val updateRowHeight = if (compactCards) 48 else 54
+        updates.addView(versionRow("DS Companion", "v$appVersion", appStatus), rowParams(updateRowHeight, 7))
         updates.addView(versionRow(tr("Parche Harmony", "Harmony patch"), harmonyVersion
-            ?: tr("Sin versión identificada", "Version unknown"), harmonyStatus), rowParams(54, 6))
+            ?: tr("Sin versión identificada", "Version unknown"), harmonyStatus), rowParams(updateRowHeight, 6))
         if (wide) updates.addView(View(context), LayoutParams(1, 0, 1f))
         updates.addView(action(tr("Buscar actualizaciones", "Check for updates"), onUpdates), rowParams(43, 6))
 
@@ -144,7 +160,7 @@ class CompanionHomeView(
                 addView(action(label, click, icon = icons[i]), LayoutParams(0, dp(43), 1f))
             }
         }, rowParams(43, 9))
-        setGamePreview(null, null, null, null, emptyList())
+        setGamePreview(null, null, null, null, emptyList(), null)
         if (inGame) play.requestFocus()
     }
 
@@ -164,10 +180,14 @@ class CompanionHomeView(
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
     }
 
-    fun setGamePreview(name: String?, location: String?, avatar: Bitmap?, slot: Int?, party: List<PartyPreviewMember>) {
+    fun setGamePreview(
+        name: String?, location: String?, avatar: Bitmap?, slot: Int?,
+        party: List<PartyPreviewMember>, storyPercent: Int?
+    ) {
         val detail = if (name == null) tr("Sin partida guardada", "No saved game") else {
             val slotLabel = slot?.let { tr("Ranura $it", "Slot $it") } ?: tr("En juego", "In game")
-            listOfNotNull(slotLabel, location).joinToString(" · ")
+            val progress = storyPercent?.let { percentFormat.format(it / 100.0) }
+            listOfNotNull(slotLabel, location, progress).joinToString(" · ")
         }
         if (tamerName.text != name.orEmpty()) tamerName.text = name.orEmpty()
         tamerName.visibility = if (name.isNullOrBlank()) View.GONE else View.VISIBLE
@@ -205,7 +225,7 @@ class CompanionHomeView(
 
     private fun panel() = LinearLayout(context).apply {
         orientation = VERTICAL
-        val inset = dp(12)
+        val inset = dp(if (compactCards) 9 else 12)
         setPadding(inset, inset, inset, inset)
         background = plate(0xff13253a.toInt(), 0xff557c9e.toInt())
     }
@@ -332,6 +352,7 @@ class CompanionHomeView(
 
         private fun background(canvas: Canvas, w: Float, h: Float) {
             paint.style = Paint.Style.FILL
+            paint.color = Color.WHITE // The trace from the previous frame leaves the paint translucent.
             paint.shader = LinearGradient(0f, 0f, w * .65f, h,
                 intArrayOf(0xff153047.toInt(), 0xff0b1627.toInt(), 0xff142a42.toInt()), null, Shader.TileMode.CLAMP)
             canvas.drawRect(0f, 0f, w, h, paint)

@@ -429,7 +429,9 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         val discName = rom?.let { prefs.getString(PREF_ROM_NAME, null) ?: it.lastPathSegment }
         val hash = prefs.getString(PREF_ROM_SHA1, null)
         val tag = storedHarmonyTag(rom)
-        val harmonyVersion = tag?.removePrefix("harmony-beta")?.let {
+        val harmonyVersion = if (hash == RomVerifier.HARMONY_TERRIERMON_BALANCE_SHA1) {
+            CompanionUiText.pick(language, "Beta 2.6 · Prueba de Terriermon", "Beta 2.6 · Terriermon trial")
+        } else tag?.removePrefix("harmony-beta")?.let {
             if (it == "2.6") "Beta 2.6 Hot Fix" else "Beta $it"
         }
         fun label(es: String, en: String) = CompanionUiText.pick(language, es, en)
@@ -467,7 +469,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                 val (save, avatar) = withContext(Dispatchers.IO) {
                     val fileName = when {
                         storedRomVariant() == RomVerifier.Variant.USA -> "BASLUS-01436DMW3-USA"
-                        tag in setOf("harmony-beta2.0", "harmony-beta2.1", "harmony-beta2.5", "harmony-beta2.6") ||
+                        tag in setOf("harmony-beta2.0", "harmony-beta2.1", "harmony-beta2.5", "harmony-beta2.6", "harmony-beta2.7") ||
                             hash == RomVerifier.HARMONY_TERRIERMON_SHA1 -> "BESLES-03936H9PT-EUR"
                         else -> "BESLES-03936DMW3-EUR"
                     }
@@ -479,7 +481,8 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                 }
                 if (!showLiveHome(home, repository.snapshot.value)) {
                     home.setGamePreview(save?.name, save?.mapId?.takeIf { AreaCatalog.knownName(it) != null }
-                        ?.let { CompanionUiText.area(language, it) }, avatar, save?.slotNumber, save?.party.orEmpty())
+                        ?.let { CompanionUiText.area(language, it) }, avatar, save?.slotNumber, save?.party.orEmpty(),
+                        storedRomVariant().features.storyProgressPercent(save?.storyStage))
                 }
             }
         }
@@ -492,7 +495,8 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         val location = CompanionUiText.area(resolvedLanguage(), map)
         val avatar = if (snapshot.ivyActive) playingIvySprite else playingJuniorSprite
         home.setGamePreview(snapshot.tamerName, location, avatar, null,
-            snapshot.party.map { PartyPreviewMember(it.profileId, it.level) })
+            snapshot.party.map { PartyPreviewMember(it.profileId, it.level) },
+            storedRomVariant().features.storyProgressPercent(snapshot.storyStage))
         return true
     }
 
@@ -1130,6 +1134,8 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         layout.addView(dashboard)
         dualLayout = layout
         localDashboard = dashboard
+        dashboard.ivySprite = playingIvySprite
+        dashboard.ivyFishingSprite = playingIvyFishingSprite
         syncDashboardExtras()
         dualContentActive = true
         setContentView(layout)
@@ -1137,24 +1143,28 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
     }
 
     private var playingIvySprite: android.graphics.Bitmap? = null
+    private var playingIvyFishingSprite: android.graphics.Bitmap? = null
     private var playingJuniorSprite: android.graphics.Bitmap? = null
 
     private fun loadGameAvatars(uri: Uri, game: GLRetroView) {
         playingIvySprite = null
+        playingIvyFishingSprite = null
         playingJuniorSprite = null
         val tag = storedHarmonyTag(uri)
         lifecycleScope.launch {
-            val (junior, ivy) = withContext(Dispatchers.IO) {
-                fun read(ivy: Boolean) = runCatching {
-                    SaveAvatarReader.read(contentResolver, uri, ivy, tag)
+            val (junior, ivy, ivyFishing) = withContext(Dispatchers.IO) {
+                fun read(ivy: Boolean, fishing: Boolean = false) = runCatching {
+                    SaveAvatarReader.read(contentResolver, uri, ivy, tag, fishing)
                 }.getOrNull()
-                read(false) to read(true)
+                Triple(read(false), read(true), read(true, fishing = true))
             }
             if (retroView !== game) return@launch
             playingJuniorSprite = junior
             playingIvySprite = ivy
+            playingIvyFishingSprite = ivyFishing
             localDashboard?.ivySprite = ivy
-            presentation?.setIvySprite(ivy)
+            localDashboard?.ivyFishingSprite = ivyFishing
+            presentation?.setIvySprites(ivy, ivyFishing)
             homeUpdates?.get()?.takeIf { it.isAttachedToWindow }?.let { showLiveHome(it, repository.snapshot.value) }
         }
     }
@@ -1239,7 +1249,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
             next.show()
             presentation = next
             next.submitSnapshot(repository.snapshot.value)
-            next.setIvySprite(playingIvySprite)
+            next.setIvySprites(playingIvySprite, playingIvyFishingSprite)
             next.setControlsVisible(virtualControlsVisible())
             next.setLanguage(resolvedLanguage())
             syncDashboardExtras()
@@ -1692,7 +1702,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
         val harmonyTag = RomVerifier.harmonyReleaseTag(prefs.getString(PREF_ROM_SHA1, null))
         // Harmony 2.6 can load the report bank before the first Start menu
         // accepts input. Give its cold load time before sending the tab keys.
-        val deferredStart = harmonyTag == "harmony-beta2.6"
+        val deferredStart = harmonyTag in setOf("harmony-beta2.6", "harmony-beta2.7")
         delay(if (deferredStart) 2_500 else 800)
         playPadSteps(FastTravelNavigator.stepsToMapFromUnknown())
         if (waitUntil(2500) { worldMapOpen(controller) }) {

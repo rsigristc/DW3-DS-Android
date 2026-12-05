@@ -81,13 +81,35 @@ internal object CompanionTranslations {
         DRI · AGENTS|DRI · AGENTES|DRI · 特工
         TAMER STATUS|ESTADO DO DOMADOR|驯兽师状态
         FISHING|PESCA|钓鱼
-        FISHING PREVIEW|PRÉVIA DE PESCA|钓鱼预览
         EXPLORING|EXPLORANDO|探索中
         ACTIVITY|ATIVIDADE|活动
-        FISHING NOW|PESCANDO|正在钓鱼
-        FISHING AVAILABLE · TAP TO PREVIEW|PESCA DISPONÍVEL · TOQUE PARA VER|可以钓鱼 · 点击预览
-        NO FISHING SPOT IN THIS AREA|SEM PONTO DE PESCA NESTA ÁREA|此区域没有钓鱼点
         PARTY|EQUIPE|队伍
+        Load a save to view your party.|Carregue um save para ver sua equipe.|读取存档以查看队伍。
+        Resistances and details ›|Resistências e detalhes ›|抗性与详情 ›
+        Hide details|Ocultar detalhes|收起详情
+        RESISTANCES|RESISTÊNCIAS|抗性
+        ELEMENTAL RESISTANCES|RESISTÊNCIAS ELEMENTAIS|元素抗性
+        STATUS RESISTANCES|RESISTÊNCIAS A ESTADOS|异常状态抗性
+        View all ›|Ver tudo ›|查看全部 ›
+        Techniques ›|Técnicas ›|招式 ›
+        Equipment ›|Equipamento ›|装备 ›
+        Equipment|Equipamento|装备
+        No known techniques.|Nenhuma técnica identificada.|暂无已知招式。
+        Right hand|Mão direita|右手
+        Left hand|Mão esquerda|左手
+        Accessory 1|Acessório 1|饰品 1
+        Accessory 2|Acessório 2|饰品 2
+        EQUIPPED FORMS|FORMAS EQUIPADAS|已装备的进化形态
+        EQUIPPED FORMS ›|FORMAS EQUIPADAS ›|已装备的进化形态 ›
+        None equipped|Nenhuma forma equipada|未装备进化形态
+        View routes ›|Ver rotas ›|查看进化路线 ›
+        View requirements ›|Ver requisitos ›|查看进化条件 ›
+        View techniques ›|Ver técnicas ›|查看招式 ›
+        No requirements recorded.|Nenhum requisito registrado.|暂无已记录的进化条件。
+        No techniques recorded.|Nenhuma técnica registrada.|暂无已记录的招式。
+        Mods and PAL codes|Mods e códigos PAL|模组和 PAL 代码
+        Add custom mod|Adicionar mod personalizado|添加自定义模组
+        ACTIVE MODS|MODS ATIVOS|已启用的模组
         ENEMIES IN BATTLE|INIMIGOS EM BATALHA|战斗中的敌人
         No party in RAM yet. Load a save; on USA the panel reads the NTSC save block.|Nenhuma equipe encontrada na RAM. Carregue um save. Na versão dos EUA, o painel lê o bloco NTSC.|尚未在内存中找到队伍。请读取存档；美版读取 NTSC 存档区。
         MAX|MÁX.|最大

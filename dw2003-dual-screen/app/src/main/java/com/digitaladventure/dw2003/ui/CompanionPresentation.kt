@@ -24,7 +24,10 @@ class CompanionPresentation(
     }
 
     fun submitSnapshot(snapshot: GameSnapshot) = dashboard.submitSnapshot(snapshot)
-    fun setIvySprite(sprite: Bitmap?) { dashboard.ivySprite = sprite }
+    fun setIvySprites(idle: Bitmap?, fishing: Bitmap?) {
+        dashboard.ivySprite = idle
+        dashboard.ivyFishingSprite = fishing
+    }
     fun setControlsVisible(visible: Boolean) { dashboard.controlsVisible = visible }
     fun setGameHudVisible(visible: Boolean) { dashboard.gameHudVisible = visible }
     fun setQuickBar(

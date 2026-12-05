@@ -12,21 +12,21 @@ class SavedGamePreviewTest {
     fun readsMostRecentlySavedHarmonySlotAcrossNoncontiguousBlocks() {
         val card = card(harmony = true)
         val team = listOf(PartyPreviewMember(5, 33), PartyPreviewMember(8, 17), PartyPreviewMember(7, 42))
-        assertEquals(SavedGamePreview("Ivy", 0x202, true, 3, team), SavedGamePreview.latest(card, HARMONY))
+        assertEquals(SavedGamePreview("Ivy", 0x202, true, 3, team, 45), SavedGamePreview.latest(card, HARMONY))
     }
 
     @Test
     fun fallsBackToAnIntactSlotIfTheLatestEntryHasBadCrc() {
         val card = card(harmony = true).apply { this[6 * 8192 + 0x100] = 1 }
         val team = listOf(PartyPreviewMember(3, 14), PartyPreviewMember(7, 42))
-        assertEquals(SavedGamePreview("Junior", 0x200, false, 1, team), SavedGamePreview.latest(card, HARMONY))
+        assertEquals(SavedGamePreview("Junior", 0x200, false, 1, team, 4), SavedGamePreview.latest(card, HARMONY))
     }
 
     @Test
     fun loadsStandardThirdSlotAndRejectsBrokenCardChains() {
         val card = card(harmony = false)
         val team = listOf(PartyPreviewMember(5, 33), PartyPreviewMember(7, 42))
-        assertEquals(SavedGamePreview("Ivy", 0x202, false, 3, team), SavedGamePreview.latest(card, PAL))
+        assertEquals(SavedGamePreview("Ivy", 0x202, false, 3, team, 45), SavedGamePreview.latest(card, PAL))
         assertNull(SavedGamePreview.latest(card, HARMONY))
         card[9 * 128 + 8] = 3
         assertNull(SavedGamePreview.latest(card, PAL))
@@ -61,6 +61,7 @@ class SavedGamePreviewTest {
         val slot = 0x300 + index * stride
         content[slot + 2] = if (harmony) 5 else 4
         content.put(slot + 0x34, 0x200 + index, 2)
+        content.put(slot + 0x263c, if (index == 2) 45 else 4)
         if (index == 2) content.put(slot + 0x75a, 0x4b41, 2)
         formation.forEachIndexed { position, profile -> content.put(slot + 0x70 + position * 4, profile) }
         content.put(slot + 0x1318, 14, 2) // Agumon

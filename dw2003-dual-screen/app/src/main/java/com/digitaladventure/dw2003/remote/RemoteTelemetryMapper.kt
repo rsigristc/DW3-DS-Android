@@ -63,7 +63,7 @@ fun GameSnapshot.toRemoteTelemetry(
         RemoteMod(index, cheat.label, cheat.detail, cheat.id in enabledCheats, cheat.id.startsWith("custom_"))
     },
     party = party.map { member ->
-        val bonuses = member.equipmentBonuses
+        val bonuses = member.parameterBonuses
         RemotePartyMember(
             name = member.name,
             level = member.level,
@@ -78,15 +78,15 @@ fun GameSnapshot.toRemoteTelemetry(
             trainingPoints = member.trainingPoints,
             forms = member.equippedForms.map { RemoteForm(it.name, it.level, it.active) },
             parameters = listOf(
-                RemoteValue("FUERZA", member.totalStrength, bonuses.strength),
-                RemoteValue("DEFENSA", member.totalDefense, bonuses.defense),
-                RemoteValue("ESPÍRITU", member.totalSpirit, bonuses.spirit),
-                RemoteValue("SABIDURÍA", member.totalWisdom, bonuses.wisdom),
-                RemoteValue("VELOCIDAD", member.totalSpeed, bonuses.speed),
-                RemoteValue("CARISMA", member.totalCharisma, bonuses.charisma)
+                RemoteValue("FUERZA", member.totalStrength, bonuses[0]),
+                RemoteValue("DEFENSA", member.totalDefense, bonuses[1]),
+                RemoteValue("ESPÍRITU", member.totalSpirit, bonuses[2]),
+                RemoteValue("SABIDURÍA", member.totalWisdom, bonuses[3]),
+                RemoteValue("VELOCIDAD", member.totalSpeed, bonuses[4]),
+                RemoteValue("CARISMA", member.totalCharisma, bonuses[5])
             ),
             resistances = listOf("FUEGO", "AGUA", "HIELO", "VIENTO", "RAYO", "MÁQUINA", "OSCURIDAD")
-                .mapIndexed { index, name -> RemoteValue(name, member.totalResistances[index], bonuses.resistance(index)) },
+                .mapIndexed { index, name -> RemoteValue(name, member.totalResistances[index], member.resistanceBonus(index)) },
             statusResistances = listOf("VENENO", "PARÁLISIS", "CONFUSIÓN", "SUEÑO", "K.O.")
                 .mapIndexedNotNull { index, name -> member.statusResistances.getOrNull(index)?.let { RemoteValue(name, it) } },
             skills = member.activeSkills.map { RemoteSkill(it.name, it.mp ?: -1, it.power ?: -1) },

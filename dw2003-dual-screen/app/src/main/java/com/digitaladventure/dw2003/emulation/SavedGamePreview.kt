@@ -5,7 +5,14 @@ import com.digitaladventure.dw2003.data.GameStateReader
 import com.digitaladventure.dw2003.model.PartyPreviewMember
 import java.util.zip.CRC32
 
-data class SavedGamePreview(val name: String, val mapId: Int, val ivy: Boolean, val slotNumber: Int, val party: List<PartyPreviewMember>) {
+data class SavedGamePreview(
+    val name: String,
+    val mapId: Int,
+    val ivy: Boolean,
+    val slotNumber: Int,
+    val party: List<PartyPreviewMember>,
+    val storyStage: Int
+) {
     companion object {
         fun latest(card: ByteArray, fileName: String): SavedGamePreview? {
             val content = readFile(card, fileName) ?: return null
@@ -72,7 +79,9 @@ data class SavedGamePreview(val name: String, val mapId: Int, val ivy: Boolean, 
                     PartyPreviewMember(profile, level)
                 }
             val mapId = content.u16(slot + 0x34)
-            return SavedGamePreview(name, mapId, extended && content.u16(slot + 0x75a) == 0x4b41, index + 1, party)
+            val storyStage = content.le32(slot + 0x263c) // GAME.progress in the original save payload.
+            return SavedGamePreview(name, mapId, extended && content.u16(slot + 0x75a) == 0x4b41,
+                index + 1, party, storyStage)
         }
 
         private fun validHarmonySlot(content: ByteArray, slot: Int, index: Int): Boolean {

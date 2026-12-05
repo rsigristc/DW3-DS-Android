@@ -1,6 +1,7 @@
 package com.digitaladventure.dw2003.data
 
 import java.io.File
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -70,5 +71,67 @@ class HarmonyGameStateReaderTest {
         assertEquals(listOf("Wing Buster", "Bug Buster"), partner.activeSkills.map { it.name })
         assertFalse(partner.activeSkills.any { it.name == "Gargo Laser" })
         assertTrue(partner.equippedForms.last().details!!.contains("Gargo Laser"))
+    }
+
+    @Test fun addsActiveEvolutionBonusesWithoutApplyingRookieStatsTwice() {
+        val resident = ByteArray(176)
+        put(resident, 0, 0x6102)
+        put(resident, 88, 0x6101)
+        put(resident, 88 + 4, 32)
+        put(resident, 88 + 14 + 5 * 2, 60)
+        val bonuses = catalog.readBonuses { address, size ->
+            if (address == 0xBE3F8) resident else ByteArray(size)
+        }
+        val ram = extra()
+        put(ram, 12 + 0x2A, 56)
+        put(ram, 12 + 0x34 + 5 * 2, 120)
+        put(ram, 8, 0x6101)
+        val reader = GameStateReader(catalog)
+        val gargomon = reader.parse(main(), 0, null, harmonyActive = true, harmonyPartner = ram,
+            harmonyBonuses = bonuses).party.single()
+        assertEquals(88, gargomon.totalDefense)
+        assertEquals(180, gargomon.totalResistances[5])
+        put(ram, 8, 0x6100)
+        val terriermon = reader.parse(main(), 0, null, harmonyActive = true, harmonyPartner = ram,
+            harmonyBonuses = bonuses).party.single()
+        assertEquals(56, terriermon.totalDefense)
+        assertEquals(120, terriermon.totalResistances[5])
+    }
+
+    @Test fun balanceTrialUsesTheNewTechniqueAndCostsWhileThePublicCatalogDoesNot() {
+        val trial = HarmonyCatalog(File("src/main/assets/harmony/catalog-v50.json").readText(), terriermonTrial = true)
+        assertEquals(132, catalog.profile(0x6101)!!.skills.first().id)
+        assertEquals(200, trial.profile(0x6101)!!.skills.first().id)
+        assertEquals(42, trial.technique(0x6101, 200, 0, emptyList(), true)?.mp)
+        assertEquals(55, trial.technique(0x6102, 50, 0, emptyList(), true)?.mp)
+        assertEquals(135, trial.technique(0x602e, 98, 0, emptyList(), true)?.mp)
+        assertEquals(180, catalog.technique(0x602e, 98, 0, emptyList(), true)?.mp)
+        assertTrue(trial.details(8, 0x6102, true)!!.contains("Especial de Máquina"))
+    }
+
+    @Test fun selectsTheTrialCatalogWithTheActualModifiedRookieProfile() {
+        val json = File("src/main/assets/harmony/catalog-v50.json").readText()
+        val metadata = JSONObject(json)
+        fun bytes(key: String) = metadata.getString(key).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val hook = bytes("hook")
+        val public = bytes("profileFingerprint")
+        val trial = public.copyOf().apply {
+            listOf(32, 56, 57, 38, 22, 1, 100, 110, 90, 120, 65, 120, 95)
+                .forEachIndexed { i, value -> put(this, 2 + i * 2, value) }
+            byteArrayOf(175.toByte(), 175.toByte(), 95, 65, 2, 5, 5, 4, 2, 4, 3, 4, 3, 5, 1, 5, 3)
+                .copyInto(this, 0x3f)
+        }
+        fun matches(selected: HarmonyCatalog, profile: ByteArray) = selected.matches { address, length ->
+            when (address) {
+                metadata.getInt("hookOffset") -> hook
+                metadata.getInt("profileOffset") -> profile
+                else -> ByteArray(length)
+            }
+        }
+        val trialCatalog = HarmonyCatalog(json, terriermonTrial = true)
+        assertTrue(matches(catalog, public))
+        assertFalse(matches(catalog, trial))
+        assertTrue(matches(trialCatalog, trial))
+        assertFalse(matches(trialCatalog, public))
     }
 }

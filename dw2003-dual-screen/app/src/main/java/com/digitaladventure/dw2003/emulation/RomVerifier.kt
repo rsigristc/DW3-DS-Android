@@ -17,13 +17,17 @@ object RomVerifier {
     const val HARMONY_BETA_2_1_SHA1 = "2f65262417fafde25d775119ce46c995fde7c9dd"
     const val HARMONY_BETA_2_5_SHA1 = "3708bcd36fc386704faaae8d8292072a13209ad0"
     const val HARMONY_BETA_2_6_SHA1 = "c8a4c392cf10c94ee7d7ae94908c3cdc60de3a2c"
+    const val HARMONY_TERRIERMON_BALANCE_SHA1 = "ed85932bc4ad649ed9122bbd1a3a6c9384937748"
+    const val HARMONY_BETA_2_7_SHA1 = "19afcba6771cfe95927cf0a4e07ce080b4ebdb9d"
+    private const val HARMONY_BETA_2_7_GLOBAL_START_SHA1 = "3eb24edb03d08bcae524720e1df73511276287ce"
 
     fun harmonyReleaseTag(sha1: String?): String? = when (sha1) {
         HARMONY_PUBLIC_SHA1 -> "harmony-beta1.5"
         HARMONY_SEVEN_LANGUAGES_SHA1 -> "harmony-beta2.0"
         HARMONY_BETA_2_1_SHA1 -> "harmony-beta2.1"
         HARMONY_BETA_2_5_SHA1 -> "harmony-beta2.5"
-        HARMONY_BETA_2_6_SHA1 -> "harmony-beta2.6"
+        HARMONY_BETA_2_6_SHA1, HARMONY_TERRIERMON_BALANCE_SHA1 -> "harmony-beta2.6"
+        HARMONY_BETA_2_7_SHA1, HARMONY_BETA_2_7_GLOBAL_START_SHA1 -> "harmony-beta2.7"
         else -> null
     }
 

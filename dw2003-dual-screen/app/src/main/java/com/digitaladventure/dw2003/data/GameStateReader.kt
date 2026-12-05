@@ -2,6 +2,7 @@ package com.digitaladventure.dw2003.data
 
 import com.digitaladventure.dw2003.model.AuctionNotice
 import com.digitaladventure.dw2003.model.DigievolutionForm
+import com.digitaladventure.dw2003.model.DigievolutionBonuses
 import com.digitaladventure.dw2003.model.DigimonState
 import com.digitaladventure.dw2003.model.GameMode
 import com.digitaladventure.dw2003.model.HarmonyMemberData
@@ -28,7 +29,9 @@ class GameStateReader(private val harmonyCatalog: HarmonyCatalog? = null) {
         auction: AuctionNotice? = null,
         guideKey: String? = null,
         harmonyActive: Boolean = false,
-        harmonyPartner: ByteArray? = null
+        harmonyPartner: ByteArray? = null,
+        harmonyBonuses: Map<Int, DigievolutionBonuses> = emptyMap(),
+        fieldFishing: Boolean = false
     ): GameSnapshot {
         require(main.size >= MAIN_LENGTH) { "Incomplete DW2003 RAM window" }
 
@@ -75,8 +78,8 @@ class GameStateReader(private val harmonyCatalog: HarmonyCatalog? = null) {
         val gameStarted = partyAvailable || ivyInPrologue
         val party = if (partyAvailable) {
             activeProfiles.map { profile ->
-                if (profile == 8) parseDigimon(harmonyPartner!!, profile, catalog, spanishNames, 12)
-                else parseDigimon(main, profile, catalog, spanishNames)
+                if (profile == 8) parseDigimon(harmonyPartner!!, profile, catalog, spanishNames, harmonyBonuses, 12)
+                else parseDigimon(main, profile, catalog, spanishNames, harmonyBonuses)
             }.filter(::isPlausiblePartyMember)
         } else {
             emptyList()
@@ -118,10 +121,7 @@ class GameStateReader(private val harmonyCatalog: HarmonyCatalog? = null) {
             bits = if (gameStarted) u32(main, BITS - MAIN_BASE) else 0,
             fishingAvailable = AreaCatalog.supportsFishing(location.publicMapId) ||
                 AreaCatalog.supportsFishing(areaId),
-            // FIELDSTG has no dedicated fishing overlay in ddw3; the tamer stays
-            // on the field module. A live RAM dump while fishing is still needed
-            // before this flag can flip automatically.
-            isFishing = false,
+            isFishing = gameStarted && fieldFishing,
             gameStarted = gameStarted,
             canReorderParty = LocationResolver.canReorderParty(areaId, mapId, mode, partyAvailable),
             canFastTravel = features.supportsFastTravel &&
@@ -142,8 +142,8 @@ class GameStateReader(private val harmonyCatalog: HarmonyCatalog? = null) {
             value.currentHp in 0..value.maxHp && value.currentMp in 0..value.maxMp
 
     private fun parseDigimon(
-        main: ByteArray, profileId: Int, catalog: HarmonyCatalog? = null,
-        spanish: Boolean = true, base: Int = STATS - MAIN_BASE + profileId * PROFILE_STRIDE
+        main: ByteArray, profileId: Int, catalog: HarmonyCatalog?,
+        spanish: Boolean, formBonuses: Map<Int, DigievolutionBonuses>, base: Int = STATS - MAIN_BASE + profileId * PROFILE_STRIDE
     ): DigimonState {
         val activeDigievolutionId = u16(main, base - 4)
         val activeDigievolutionLevel = findDigievolutionLevel(main, base, activeDigievolutionId)
@@ -203,7 +203,8 @@ class GameStateReader(private val harmonyCatalog: HarmonyCatalog? = null) {
                     }
                     append("\n").append(catalog?.details(profileId, it.id, spanish).orEmpty())
                 }
-                HarmonyMemberData(it.name, harmonySkills, it.status, detail)
+                HarmonyMemberData(it.name, harmonySkills, it.status, detail,
+                    if (it.id == rookieId) null else formBonuses[it.id])
             }
         )
     }

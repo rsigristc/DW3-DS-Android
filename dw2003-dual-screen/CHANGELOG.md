@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.1
+
+### Español
+
+Cambios desde la versión 2.0.
+
+- **Exploración.** El radar tiene un botón de **Viaje rápido**. La tarjeta del Tamer queda fija encima del objetivo y muestra el sprite de Junior o Ivy al pescar. La lista de destinos se desplaza dentro de su recuadro.
+- **Batalla.** HP, MP y EXP de los aliados se ven de un vistazo. Las resistencias de estado del aliado y los detalles del enemigo se despliegan en su propia tarjeta. El HP de cada enemigo aparece una sola vez.
+- **Gestión, Rutas y Mods.** Los valores de parámetros y resistencias quedan alineados a la izquierda debajo de su etiqueta. Rutas tiene un selector de compañero y desplegables para requisitos y técnicas. Mods mantiene el contador y el botón para añadir códigos fuera de la lista desplazable.
+- **Estilo visual unificado.** Exploración, Batalla, Gestión, Rutas y Mods comparten el fondo oscuro y los marcos de Inicio. La portada muestra la versión de la app y el avance de la historia junto al mapa, tanto en juego como desde el último guardado válido.
+- **Compatibilidad con Harmony Beta 2.7.** Reconoce los BIN compatibles, incluida la revisión con el arreglo global de Start, y lee las bonificaciones de la forma activa para el panel local y Pocket Companion. El parche de Harmony se distribuye por separado.
+
+### English
+
+Changes since version 2.0.
+
+- **Exploration.** The radar has a **Fast Travel** button. The fixed Tamer card sits above the current objective and shows Junior or Ivy's fishing sprite while fishing. The destination list scrolls within its panel.
+- **Battle.** See each ally's HP, MP, and EXP at a glance. Ally status resistances and enemy details expand within their own cards. Each enemy's HP appears once.
+- **Management, Routes, and Mods.** Parameter and resistance values are left-aligned under their labels. Routes has a partner picker and expandable requirements and techniques. Mods keeps the active count and the add-code button outside the scrolling list.
+- **Consistent visual style.** Exploration, Battle, Management, Routes, and Mods share the home screen's dark background and card frames. Home shows the app version and story progress next to the map, both during play and from the last valid save.
+- **Harmony Beta 2.7 compatibility.** Recognizes supported BINs, including the build with the global Start-menu fix, and reads active-form bonuses for the local panel and Pocket Companion. The Harmony patch is distributed separately.
+
 ## 2.0
 
 ### Español

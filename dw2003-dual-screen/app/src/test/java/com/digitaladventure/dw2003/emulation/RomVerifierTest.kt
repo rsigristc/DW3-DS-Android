@@ -11,7 +11,9 @@ class RomVerifierTest {
     fun recognizesPublicHarmonyBuildsPreviouslyImportedAsUnverified() {
         val builds = mapOf(
             "3708bcd36fc386704faaae8d8292072a13209ad0" to "harmony-beta2.5",
-            "c8a4c392cf10c94ee7d7ae94908c3cdc60de3a2c" to "harmony-beta2.6"
+            "c8a4c392cf10c94ee7d7ae94908c3cdc60de3a2c" to "harmony-beta2.6",
+            "19afcba6771cfe95927cf0a4e07ce080b4ebdb9d" to "harmony-beta2.7",
+            "3eb24edb03d08bcae524720e1df73511276287ce" to "harmony-beta2.7"
         )
         builds.forEach { (hash, tag) ->
             assertEquals(tag, RomVerifier.harmonyReleaseTag(hash))

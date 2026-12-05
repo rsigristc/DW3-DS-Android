@@ -11,8 +11,13 @@ data class CompanionRomFeatures(
     val supportsWalkthrough: Boolean = true,
     val supportsFastTravel: Boolean = true,
     val detectPalLanguage: Boolean = true,
-    val ramBase: Int = PAL_RAM_BASE
+    val ramBase: Int = PAL_RAM_BASE,
+    private val finalStoryStage: Int = 45
 ) {
+    // wstag780 advances the European epilogue to 45. The US ending retains stage 43.
+    fun storyProgressPercent(stage: Int?): Int? =
+        stage?.takeIf { it in 0..finalStoryStage }?.let { it * 100 / finalStoryStage }
+
     companion object {
         const val PAL_RAM_BASE = 0x48D00
         const val USA_RAM_SHIFT = -0x84C
@@ -23,7 +28,8 @@ data class CompanionRomFeatures(
             supportsWalkthrough = false,
             supportsFastTravel = false,
             detectPalLanguage = false,
-            ramBase = USA_RAM_BASE
+            ramBase = USA_RAM_BASE,
+            finalStoryStage = 43
         )
     }
 }

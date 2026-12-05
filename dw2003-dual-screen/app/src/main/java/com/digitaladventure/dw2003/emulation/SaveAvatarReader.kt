@@ -9,8 +9,9 @@ import java.nio.channels.FileChannel
 
 /** Reads a small sprite from the selected PAL disc. Nothing is written to the disc or card. */
 object SaveAvatarReader {
-    fun read(resolver: ContentResolver, uri: Uri, ivy: Boolean, harmonyTag: String?): Bitmap? {
-        if (ivy && harmonyTag !in setOf("harmony-beta2.5", "harmony-beta2.6")) return null
+    fun read(resolver: ContentResolver, uri: Uri, ivy: Boolean, harmonyTag: String?, fishing: Boolean = false): Bitmap? {
+        require(!fishing || ivy)
+        if (ivy && harmonyTag !in setOf("harmony-beta2.5", "harmony-beta2.6", "harmony-beta2.7")) return null
         return resolver.openFileDescriptor(uri, "r")?.let { descriptor ->
             ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
                 val disc = input.channel
@@ -26,9 +27,9 @@ object SaveAvatarReader {
                     }
                     return data
                 }
-                // The two verified dual-avatar discs share this relocated field bank.
+                // The dual-avatar discs share the relocated P002PLAY and P002PLYF banks.
                 val archive = if (ivy) {
-                    blocks(303282, 19)
+                    if (fishing) blocks(303348, 17) else blocks(303282, 19)
                 } else {
                     val volume = blocks(16, 1)
                     val root = blocks(volume.le32(158), 1)
@@ -40,7 +41,12 @@ object SaveAvatarReader {
                     val count = blocks(executable + sizeOffset / 2048, 1).u16(sizeOffset % 2048)
                     blocks(lba, count)
                 }
-                decode(archive, if (ivy) 0 else 4) // Front-facing field frames.
+                val frame = when {
+                    fishing -> 68 // Waiting with the rod, facing forward.
+                    ivy -> 0
+                    else -> 4
+                }
+                decode(archive, frame)
             }
         }
     }

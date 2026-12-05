@@ -21,8 +21,11 @@ data class HarmonyMemberData(
     val activeFormName: String,
     val activeSkills: List<TechniqueInfo>,
     val statusResistances: List<Int>,
-    val details: String? = null
+    val details: String? = null,
+    val formBonuses: DigievolutionBonuses? = null
 )
+
+data class DigievolutionBonuses(val parameters: List<Int>, val resistances: List<Int>)
 
 data class DigimonState(
     val profileId: Int,
@@ -69,15 +72,22 @@ data class DigimonState(
         }
     val equippedItems: List<EquipmentInfo?> get() = equipmentIds.map(EquipmentCatalog::get)
     val equipmentBonuses: EquipmentBonuses get() = EquipmentBonuses.of(equippedItems)
-    val totalStrength: Int get() = strength + equipmentBonuses.strength
-    val totalDefense: Int get() = defense + equipmentBonuses.defense
-    val totalSpirit: Int get() = spirit + equipmentBonuses.spirit
-    val totalWisdom: Int get() = wisdom + equipmentBonuses.wisdom
-    val totalSpeed: Int get() = speed + equipmentBonuses.speed
-    val totalCharisma: Int get() = charisma + equipmentBonuses.charisma
+    private fun formParameter(index: Int): Int = harmonyData?.formBonuses?.parameters?.getOrNull(index) ?: 0
+    val totalStrength: Int get() = strength + equipmentBonuses.strength + formParameter(0)
+    val totalDefense: Int get() = defense + equipmentBonuses.defense + formParameter(1)
+    val totalSpirit: Int get() = spirit + equipmentBonuses.spirit + formParameter(2)
+    val totalWisdom: Int get() = wisdom + equipmentBonuses.wisdom + formParameter(3)
+    val totalSpeed: Int get() = speed + equipmentBonuses.speed + formParameter(4)
+    val totalCharisma: Int get() = charisma + equipmentBonuses.charisma + formParameter(5)
+    val parameterBonuses: List<Int> get() = listOf(totalStrength - strength, totalDefense - defense,
+        totalSpirit - spirit, totalWisdom - wisdom, totalSpeed - speed, totalCharisma - charisma)
+
+    fun resistanceBonus(index: Int): Int = equipmentBonuses.resistance(index) +
+        (harmonyData?.formBonuses?.resistances?.getOrNull(index) ?: 0)
+
     val totalResistances: List<Int>
         get() = List(7) { index ->
-            (tolerances.getOrNull(index) ?: 0) + equipmentBonuses.resistance(index)
+            (tolerances.getOrNull(index) ?: 0) + resistanceBonus(index)
         }
     val statusResistances: List<Int>
         get() = harmonyData?.statusResistances ?: StatusResistanceCatalog.forPartner(profileId, activeDigievolutionId)
